@@ -17,7 +17,7 @@ import { pathToFileURL } from 'node:url';
 // tests/unit/runtime-alignment.test.ts fails when they drift.
 export const NODE_VERSION = '26.13.0';
 // 11.13.0 shipped a broken @pnpm/exe build with no binary; do not pin it.
-export const PNPM_VERSION = '11.13.1';
+export const PNPM_VERSION = '11.29.1';
 
 // prisma.config.ts resolves the datasource from DATABASE_URL, so `prisma
 // generate` refuses to run without one even though generation never connects.

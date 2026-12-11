@@ -7,7 +7,7 @@
 #   on a free loopback port for each run.
 
 NODE_VERSION=26.13.0
-PNPM_VERSION=11.13.1
+PNPM_VERSION=11.29.1
 NODE_HOME=/opt/node-v$NODE_VERSION
 PG18_VERSION=18.6.0-beta.19
 PG18_DIR=/opt/embedded-postgres/$PG18_VERSION

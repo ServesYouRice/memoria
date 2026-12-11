@@ -21,8 +21,8 @@ describe("supported Node runtime", () => {
     };
     const gate = readFileSync("scripts/gate.mjs", "utf8");
 
-    expect(packageJson.packageManager).toBe("pnpm@11.13.1");
-    expect(gate).toContain("export const PNPM_VERSION = '11.13.1';");
+    expect(packageJson.packageManager).toBe("pnpm@11.29.1");
+    expect(gate).toContain("export const PNPM_VERSION = '11.29.1';");
   });
 
   it("keeps no hosted CI workflow that runs on push", () => {
@@ -62,5 +62,15 @@ describe("production runtime image contents", () => {
     }
 
     expect(missing).toEqual([]);
+  });
+
+  it("takes pending Alpine fixes and leaves no npm for the release scan to find", () => {
+    const dockerfile = readFileSync("Dockerfile", "utf8");
+    const runtimeStage = dockerfile.slice(dockerfile.indexOf("AS runtime"));
+
+    expect(runtimeStage).toMatch(/RUN apk upgrade --no-cache/);
+    expect(runtimeStage).toMatch(
+      /npm install --global pnpm@\S+ \\\n\s+&& rm -rf \/usr\/local\/lib\/node_modules\/npm \/usr\/local\/bin\/npm \/usr\/local\/bin\/npx/,
+    );
   });
 });
