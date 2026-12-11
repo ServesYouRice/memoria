@@ -1,7 +1,7 @@
 FROM node:26.13.0-alpine AS source
 
 WORKDIR /app
-RUN npm install --global pnpm@11.13.1
+RUN npm install --global pnpm@11.29.1
 
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 RUN pnpm install --frozen-lockfile
@@ -43,7 +43,14 @@ ENV NODE_ENV=production
 # would otherwise set HOSTNAME to the container's own name.
 ENV HOSTNAME=0.0.0.0
 WORKDIR /app
-RUN npm install --global pnpm@11.13.1 \
+# The release scan (scripts/release.mjs) stops on a fixable high or critical
+# finding anywhere in this image, not only in the app's own packages. So this
+# stage takes the Alpine fixes published since the base image was built, and
+# removes npm once it has installed pnpm: nothing here runs npm, and the
+# packages it bundles are scanned like any others.
+RUN apk upgrade --no-cache \
+  && npm install --global pnpm@11.29.1 \
+  && rm -rf /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx /root/.npm \
   && addgroup -S memoria \
   && adduser -S memoria -G memoria \
   && mkdir -p /data/uploads \
