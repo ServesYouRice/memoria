@@ -13,6 +13,9 @@ import { spawnSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 
 export const DEFAULT_IMAGE = 'ghcr.io/servesyourice/memoria';
+// The cluster's nodes. Named on the build so that an Apple-silicon Mac does
+// not release an arm64 image the server cannot run.
+export const PLATFORM = 'linux/amd64';
 
 export function parseArgs(argv) {
   const options = { push: false, image: DEFAULT_IMAGE };
@@ -68,6 +71,8 @@ export function release(options, { run = defaultRun, log = console.log } = {}) {
   must('docker build', 'docker', [
     'build',
     '--pull',
+    '--platform',
+    PLATFORM,
     '--label',
     `org.opencontainers.image.revision=${revision}`,
     '--tag',

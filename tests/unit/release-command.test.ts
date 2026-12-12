@@ -47,6 +47,17 @@ describe("release command", () => {
     ]);
   });
 
+  it("builds for the server's platform, whatever machine runs it", () => {
+    const { run, calls } = fakeRun();
+    release(parseArgs([]), { run, log: quiet });
+    const build = calls.find(
+      (call) => call.command === "docker" && call.args[0] === "build",
+    );
+    const flag = build?.args.indexOf("--platform") ?? -1;
+    expect(flag).toBeGreaterThan(-1);
+    expect(build?.args[flag + 1]).toBe("linux/amd64");
+  });
+
   it("pushes and returns the digest with --push", () => {
     const { run, calls } = fakeRun();
     const result = release(parseArgs(["--push"]), { run, log: quiet });
