@@ -54,20 +54,25 @@ write rows but cannot create, change or drop tables. The cluster must create
 1. Commit and push the change to `main` after `pnpm gate` passes (and the
    `build`, `integration`, `e2e` stages the change calls for, see AGENTS.md).
 2. From a clean checkout of that commit run `pnpm release` (dry run: `pnpm
-   audit`, image build, Trivy). A high or critical finding stops it.
+   audit`, image build, Trivy). A high or critical finding stops it. The
+   image is built for `linux/amd64`, the server's platform, also on an
+   Apple-silicon Mac.
 3. With the owner's go-ahead run `pnpm release --push`. It prints
    `Released commit <sha> as ghcr.io/servesyourice/memoria@sha256:<digest>`.
-4. In `infra`, put the digest and the full commit into
+4. Sign that digest with the release key: in `infra`, run
+   `bootstrap/sign-release.sh` as its README says ("How a release lands").
+   The infra pull-request check refuses an unsigned digest.
+5. In `infra`, put the digest and the full commit into
    `apps/memoria/staging/release/kustomization.yaml` and commit
    `memoria staging: <sha[:12]>`. On the first release also remove
    `suspend: true` from `apps/memoria/flux.yaml`.
-5. Flux runs the migration Job, then rolls the Deployments
+6. Flux runs the migration Job, then rolls the Deployments
    (`maxUnavailable: 0`). A failed migration leaves the old release running.
-6. Check staging: `pnpm smoke` with `AUTH_URL` set to the staging host and
+7. Check staging: `pnpm smoke` with `AUTH_URL` set to the staging host and
    `OPERATIONS_BASE_URL=http://127.0.0.1:3000` through
    `kubectl -n memoria-staging port-forward deploy/memoria 3000` (the ingress
    hides `/api/ready` on purpose). Open a canvas in two browsers and edit.
-7. Promote by copying the two values to
+8. Promote by copying the two values to
    `apps/memoria/production/release/kustomization.yaml`.
 
 ## Database changes: expand, then contract
