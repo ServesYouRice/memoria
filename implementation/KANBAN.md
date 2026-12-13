@@ -36,6 +36,27 @@ CHK-ME-1 to CHK-ME-3).
 
 | Card | Outcome | Depends |
 | ---- | ------- | ------- |
+| [IMP-159](tasks/IMP-159.md) | Make native canvas exports restorable | |
+| [IMP-160](tasks/IMP-160.md) | Preserve manual saves and make version restores reversible | |
+| [IMP-161](tasks/IMP-161.md) | Protect unsynced edits through sign-out and sync failures | |
+| [IMP-162](tasks/IMP-162.md) | Keep automatic capture tied to a stable private Inbox | |
+| [IMP-163](tasks/IMP-163.md) | Keep Ask prompts inside the chosen canvas or tag | |
+| [IMP-164](tasks/IMP-164.md) | Make connected-app consent explicit and usable on phones | |
+| [IMP-165](tasks/IMP-165.md) | Keep encrypted data readable during restore and key rotation | |
+| [IMP-166](tasks/IMP-166.md) | Keep canvas tools reachable at tablet widths | |
+| [IMP-167](tasks/IMP-167.md) | Include enabled polls in canvas reads and exports | |
+| [IMP-168](tasks/IMP-168.md) | Require a deliberate email verification action | |
+| [IMP-169](tasks/IMP-169.md) | Show who can see a canvas and its history | |
+| [IMP-170](tasks/IMP-170.md) | Make automatic AI processing of saved links an explicit choice | |
+| [IMP-171](tasks/IMP-171.md) | Keep a compatible release serving during a failed migration | |
+| [IMP-172](tasks/IMP-172.md) | Make snapshot coverage visible on large canvases | |
+| [IMP-173](tasks/IMP-173.md) | Bound export memory and preserve account data across large archives | |
+| [IMP-174](tasks/IMP-174.md) | Keep urgent mail responsive during heavy background work | |
+| [IMP-175](tasks/IMP-175.md) | Make semantic retrieval reliable beyond 2,000 embeddings | |
+| [IMP-176](tasks/IMP-176.md) | Match signup and feature descriptions to deployment settings | |
+| [IMP-177](tasks/IMP-177.md) | Bring recent canvases within reach on small screens | |
+| [IMP-178](tasks/IMP-178.md) | Let people resume and download completed account exports | |
+| [IMP-179](tasks/IMP-179.md) | Verify privacy boundaries for browser diagnostics | |
 
 ## WAITING
 
