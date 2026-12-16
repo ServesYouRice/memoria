@@ -86,9 +86,12 @@ self.addEventListener("fetch", (event) => {
         cached ||
         fetch(request).then((response) => {
           if (response.ok && response.type === "basic") {
+            // Copy now: once the cache has opened, the page is already
+            // reading the body and clone() throws.
+            const copy = response.clone();
             void caches
               .open(CACHE_NAME)
-              .then((cache) => cache.put(request, response.clone()));
+              .then((cache) => cache.put(request, copy));
           }
           return response;
         }),

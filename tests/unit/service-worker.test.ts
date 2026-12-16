@@ -17,6 +17,8 @@ function loadServiceWorker(
   options: {
     fetch?: (request: unknown) => Promise<unknown>;
     cached?: Record<string, Record<string, unknown>>;
+    /** Cache Storage answers after the page has the response, as in a browser. */
+    slowCacheOpen?: boolean;
   } = {},
 ) {
   const source = fs.readFileSync(
@@ -26,6 +28,7 @@ function loadServiceWorker(
 
   const listeners = new Map<string, (event: unknown) => void>();
   const deleted: string[] = [];
+  const stored: [cache: string, response: unknown][] = [];
   let claimed = false;
 
   const caches = {
@@ -34,11 +37,19 @@ function loadServiceWorker(
       deleted.push(name);
       return Promise.resolve(true);
     },
-    open: (name: string) =>
-      Promise.resolve({
+    open: (name: string) => {
+      const cache = {
         addAll: () => Promise.resolve(),
         match: (key: string) => Promise.resolve(options.cached?.[name]?.[key]),
-      }),
+        put: (_request: unknown, response: unknown) => {
+          stored.push([name, response]);
+          return Promise.resolve();
+        },
+      };
+      return options.slowCacheOpen
+        ? new Promise((resolve) => setTimeout(() => resolve(cache), 0))
+        : Promise.resolve(cache);
+    },
     match: (key: string) =>
       Promise.resolve(options.cached?.["memoria-public-v2"]?.[key]),
   };
@@ -67,7 +78,7 @@ function loadServiceWorker(
   sandbox.globalThis = sandbox;
   vm.runInContext(source, vm.createContext(sandbox));
 
-  return { listeners, deleted, wasClaimed: () => claimed };
+  return { listeners, deleted, stored, wasClaimed: () => claimed };
 }
 
 /**
@@ -193,5 +204,44 @@ describe("service worker navigation fallback (IMP-045)", () => {
         cached,
       }),
     ).resolves.toBe(live);
+  });
+});
+
+describe("service worker asset cache", () => {
+  it("copies a fetched asset before the page reads it", async () => {
+    // A Response can be cloned only until its body is read. The page starts
+    // reading as soon as it has the response; Cache Storage opens later.
+    let bodyUsed = false;
+    const copy = { body: "copy" };
+    const response = {
+      ok: true,
+      type: "basic",
+      clone: () => {
+        if (bodyUsed) throw new TypeError("Response body is already used");
+        return copy;
+      },
+    };
+    const { listeners, stored } = loadServiceWorker([], {
+      fetch: () => Promise.resolve(response),
+      slowCacheOpen: true,
+    });
+
+    let served: Promise<unknown> | undefined;
+    listeners.get("fetch")!({
+      request: {
+        method: "GET",
+        mode: "no-cors",
+        url: "https://memoria.example/_next/static/chunks/app.js",
+      },
+      respondWith: (value: Promise<unknown>) => {
+        served = value;
+      },
+    });
+
+    await expect(served).resolves.toBe(response);
+    bodyUsed = true;
+    await new Promise((resolve) => setTimeout(resolve, 10));
+
+    expect(stored).toEqual([["memoria-public-v2", copy]]);
   });
 });

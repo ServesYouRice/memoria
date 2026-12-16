@@ -65,6 +65,12 @@ export function buildCSP(
         : ["'strict-dynamic'"]),
     ],
     "style-src": ["'self'", "'nonce-" + nonce + "'"],
+    // A nonce cannot cover a style="" attribute, and the server's HTML carries
+    // them for MUI (Skeleton sizes, Paper's shadow variables). Blocked, the
+    // first paint shows placeholders at the wrong size and every attribute is
+    // reported. An attribute cannot run script, and style elements still need
+    // the nonce (DEC-026).
+    "style-src-attr": ["'unsafe-inline'"],
     // Remote images (favicons, link previews, image items, avatars) load
     // through the same-origin /api/v1/image-proxy (IMP-057), so img-src never
     // lists a scheme-wide https:. Only a public upload bucket is added.

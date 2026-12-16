@@ -36,6 +36,7 @@ CHK-ME-1 to CHK-ME-3).
 
 | Card | Outcome | Depends |
 | ---- | ------- | ------- |
+| [IMP-159](tasks/IMP-159.md) | Moving between pages keeps the top bar and shows a placeholder shaped like the page; pop-up messages are styled in production | |
 
 ## WAITING
 
@@ -71,3 +72,4 @@ Fill `Choice`; an executor then moves the related card from `WAITING` to
 | DEC-023 | Run `pnpm build`, `pnpm gate integration` and `pnpm gate e2e` on Node 26 on the dev machine for the 2026-11-14 batch (agent sessions had no disk for a build, no browser stack and no Redis) | Run on the dev machine | Merge without them (owner, 2026-11-14) | IMP-110, IMP-140 |
 | DEC-024 | Production sign-up: how do new people get in? Today `REGISTRATION_MODE=invite` and nothing creates an invite (handbook INF-32) | Keep `invite`; build an owner-only invite command and Settings page | Invite-only with an owner invite page and command (owner, 2026-11-14) | IMP-153 |
 | DEC-025 | May the optional page-capture worker (`Dockerfile.capture`: Chromium, an image of about 1 GB, a 1 GB memory limit, `PAGE_CAPTURE=true`) run on the shared server? (handbook CHK-ME-3) | Keep it off there until IMP-110's real-browser run has measured its memory and the server has room | | `PAGE_CAPTURE` in `infra` |
+| DEC-026 | The policy `style-src 'self' 'nonce-…'` drops every `style` attribute in the server's HTML (MUI Skeleton sizes, Paper's shadow variables): on a full page load placeholders have the wrong size, the console fills up and the reports run into the limit on `/api/csp-report`. Allow `style` attributes (`style-src-attr 'unsafe-inline'`)? Scripts and style elements keep the nonce | Yes: an attribute cannot run script, and images and data still load only from the app itself | Yes, allow it (owner, 2026-12-16) | |
