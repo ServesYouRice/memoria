@@ -42,11 +42,21 @@ describe("CSP Middleware", () => {
       expect(csp).toContain("object-src 'none'");
     });
 
-    it("should not allow unsafe-inline in production", () => {
+    it("allows unsafe-inline for style attributes only (DEC-026)", () => {
       vi.stubEnv("NODE_ENV", "production");
 
-      const csp = buildCSP("nonce");
-      expect(csp).not.toContain("'unsafe-inline'");
+      const directives = buildCSP("nonce")
+        .split("; ")
+        .map((part) => part.split(" "));
+      const inline = directives
+        .filter(([, ...sources]) => sources.includes("'unsafe-inline'"))
+        .map(([name]) => name);
+
+      // Scripts and style elements keep needing the nonce.
+      expect(inline).toEqual(["style-src-attr"]);
+      expect(
+        directives.find(([name]) => name === "style-src-attr")?.slice(1),
+      ).toEqual(["'unsafe-inline'"]);
     });
 
     it("should not allow unsafe-eval in production", () => {
