@@ -1,3 +1,5 @@
+"use client";
+
 import React from "react";
 import { Box, Skeleton, Paper, Typography } from "@mui/material";
 import { MemoriaLogo } from "@/components/MemoriaLogo";
