@@ -72,6 +72,8 @@ COPY --from=build --chown=memoria:memoria /app/prisma.config.ts ./prisma.config.
 COPY --from=build --chown=memoria:memoria /app/scripts ./scripts
 # Runtime scripts import these plain-JS modules from src/ (shared with the app).
 COPY --from=build --chown=memoria:memoria /app/src/lib/uploads/s3-client.mjs ./src/lib/uploads/s3-client.mjs
+# s3-client.mjs imports it; without it web, sync and worker fail at start.
+COPY --from=build --chown=memoria:memoria /app/src/lib/uploads/s3-endpoint.mjs ./src/lib/uploads/s3-endpoint.mjs
 COPY --from=build --chown=memoria:memoria /app/src/lib/operations/setup-fixes.mjs ./src/lib/operations/setup-fixes.mjs
 
 USER memoria

@@ -46,8 +46,13 @@ describe("production runtime image contents", () => {
       ...runtimeStage.matchAll(/COPY --from=build \S+ \/app\/(\S+)/g),
     ].map((match) => match[1]);
     const missing: string[] = [];
+    // Follow the imports of each file found outside scripts/ too: the image
+    // of 2026-12-16 shipped s3-client.mjs without the s3-endpoint.mjs it
+    // imports, and web, sync and worker failed at start.
+    const queue = scriptFiles("scripts");
+    const seen = new Set(queue);
 
-    for (const file of scriptFiles("scripts")) {
+    for (let file = queue.shift(); file; file = queue.shift()) {
       const source = readFileSync(file, "utf8");
       for (const match of source.matchAll(
         /from\s+['"](\.{1,2}\/[^'"]+)['"]/g,
@@ -58,6 +63,14 @@ describe("production runtime image contents", () => {
           (path) => target === path || !relative(path, target).startsWith(".."),
         );
         if (!shipped) missing.push(`${file} -> ${target}`);
+        if (
+          !seen.has(target) &&
+          /\.(mjs|js)$/.test(target) &&
+          existsSync(target)
+        ) {
+          seen.add(target);
+          queue.push(target);
+        }
       }
     }
 
