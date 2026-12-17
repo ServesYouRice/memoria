@@ -167,11 +167,14 @@ function ResetPasswordForm() {
         Enter your new password below.
       </Typography>
 
-      {success ? (
-        <Alert severity="success" sx={{ mb: 2 }}>
-          Password reset successful! Redirecting to sign in…
-        </Alert>
-      ) : (
+      <Box role="alert" aria-atomic="true">
+        {success && (
+          <Alert severity="success" role="presentation" sx={{ mb: 2 }}>
+            Password reset successful! Redirecting to sign in…
+          </Alert>
+        )}
+      </Box>
+      {!success && (
         <form onSubmit={handleSubmit(onSubmit)}>
           <Box sx={{ display: "flex", flexDirection: "column", gap: 2 }}>
             <TextField

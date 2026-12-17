@@ -162,8 +162,10 @@ test.describe("truthful and accessible launch surface", () => {
       const themeProbe = await page.evaluate(() => {
         const probe = document.createElement("div");
         probe.id = "theme-contract-probe";
+        // bd0fdee (IMP-134) removed the command palette and its footer CSS.
+        // Blockquotes are a current non-MUI consumer of text.secondary.
         probe.innerHTML =
-          '<div class="ProseMirror"><code>code</code></div><div class="command-footer">footer</div>';
+          '<div class="ProseMirror"><code>code</code><blockquote>quote</blockquote></div>';
         // Reference colours straight from the selected MUI theme (IMP-080).
         const reference = (token: string) => {
           const element = document.createElement("span");
@@ -172,18 +174,19 @@ test.describe("truthful and accessible launch surface", () => {
           return getComputedStyle(element).color;
         };
         document.body.append(probe);
-        return {
+        const colors = {
           code: getComputedStyle(probe.querySelector("code")!).color,
-          footer: getComputedStyle(
-            probe.querySelector<HTMLElement>(".command-footer")!,
-          ).color,
+          quote: getComputedStyle(probe.querySelector("blockquote")!).color,
           textPrimary: reference("text-primary"),
           textSecondary: reference("text-secondary"),
         };
+        probe.remove();
+        return colors;
       });
       expect(themeProbe.code).toBe(themeProbe.textPrimary);
-      expect(themeProbe.footer).toBe(themeProbe.textSecondary);
+      expect(themeProbe.quote).toBe(themeProbe.textSecondary);
       codeColors.push(themeProbe.code);
+      await expectNoSeriousAxeViolations(page, `${combination.selected} theme`);
     }
     // The selected mode, not the system preference, decides the colours.
     expect(codeColors[0]).not.toBe(codeColors[1]);

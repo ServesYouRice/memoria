@@ -5,7 +5,7 @@ import { decryptSecret } from "@/lib/agents/crypto";
 const mocks = vi.hoisted(() => ({
   userFindUnique: vi.fn(),
   tokenCreate: vi.fn(),
-  enqueueOutboxJob: vi.fn(),
+  outboxUpsert: vi.fn(),
   sendPasswordResetEmail: vi.fn(),
 }));
 
@@ -13,11 +13,11 @@ vi.mock("@/lib/db", () => ({
   prisma: {
     user: { findUnique: mocks.userFindUnique },
     $transaction: (fn: (tx: unknown) => Promise<unknown>) =>
-      fn({ passwordResetToken: { create: mocks.tokenCreate } }),
+      fn({
+        passwordResetToken: { create: mocks.tokenCreate },
+        outboxJob: { upsert: mocks.outboxUpsert },
+      }),
   },
-}));
-vi.mock("@/lib/outbox/enqueue", () => ({
-  enqueueOutboxJob: mocks.enqueueOutboxJob,
 }));
 vi.mock("@/lib/email", () => ({
   sendEmail: vi.fn(),
@@ -57,7 +57,7 @@ beforeEach(() => {
   vi.useFakeTimers();
   mocks.userFindUnique.mockReset();
   mocks.tokenCreate.mockReset().mockResolvedValue({ id: RESET_ID });
-  mocks.enqueueOutboxJob.mockReset().mockResolvedValue({ id: "job-1" });
+  mocks.outboxUpsert.mockReset().mockResolvedValue({ id: "job-1" });
   mocks.sendPasswordResetEmail.mockReset();
 });
 afterEach(() => {
@@ -82,17 +82,23 @@ describe("POST /api/v1/auth/forgot-password", () => {
     expect(raw).toHaveLength(32);
     expect(data.token).not.toBe(raw);
 
-    expect(mocks.enqueueOutboxJob).toHaveBeenCalledTimes(1);
-    const [, job] = mocks.enqueueOutboxJob.mock.calls[0]!;
+    // Exercise the real enqueue function and its secret guard. Mocking that
+    // boundary hid the production rejection of the old resetTokenId field.
+    expect(mocks.outboxUpsert).toHaveBeenCalledTimes(1);
+    const { create: job } = mocks.outboxUpsert.mock.calls[0]![0];
     expect(job).toEqual({
       type: "email.password-reset",
-      payload: { resetTokenId: RESET_ID },
+      payload: { resetId: RESET_ID },
       dedupeKey: `email.password-reset:${RESET_ID}`,
+      maxAttempts: undefined,
+      nextRunAt: undefined,
     });
     // The secret never enters the job payload.
     expect(JSON.stringify(job)).not.toContain(raw);
 
-    const body = await (await response).json();
+    const resolved = await response;
+    expect(resolved.status).toBe(200);
+    const body = await resolved.json();
     expect(body).toEqual({
       message:
         "If an account exists with this email, you will receive password reset instructions.",
@@ -106,7 +112,7 @@ describe("POST /api/v1/auth/forgot-password", () => {
 
     expect(timing).toEqual({ beforeFloor: false, afterFloor: true });
     expect(mocks.tokenCreate).not.toHaveBeenCalled();
-    expect(mocks.enqueueOutboxJob).not.toHaveBeenCalled();
+    expect(mocks.outboxUpsert).not.toHaveBeenCalled();
     const resolved = await response;
     expect(resolved.status).toBe(200);
     expect(await resolved.json()).toEqual({

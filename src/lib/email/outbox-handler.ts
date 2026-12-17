@@ -83,7 +83,7 @@ export const PASSWORD_RESET_EMAIL_JOB = "email.password-reset";
 const PASSWORD_RESET_EXPIRES_IN = "1 hour";
 
 const passwordResetPayloadSchema = z
-  .object({ resetTokenId: z.string().cuid() })
+  .object({ resetId: z.string().cuid() })
   .strict();
 
 /**
@@ -98,9 +98,9 @@ export function createPasswordResetEmailHandler(
   send = sendPasswordResetEmail,
 ): OutboxHandler {
   return async (job, context) => {
-    const { resetTokenId } = passwordResetPayloadSchema.parse(job.payload);
+    const { resetId } = passwordResetPayloadSchema.parse(job.payload);
     const reset = await prisma.passwordResetToken.findUnique({
-      where: { id: resetTokenId },
+      where: { id: resetId },
       select: {
         email: true,
         expiresAt: true,
@@ -136,7 +136,7 @@ export function createPasswordResetEmailHandler(
     );
     // A repeated run finds it delivered; the raw token is no longer needed.
     await prisma.passwordResetToken.updateMany({
-      where: { id: resetTokenId, deliveredAt: null },
+      where: { id: resetId, deliveredAt: null },
       data: { deliveredAt: new Date(), deliverySecret: null },
     });
   };
