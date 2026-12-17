@@ -147,9 +147,12 @@ describe("through the real upgrade proxy", () => {
       socket.end("HTTP/1.1 400 Bad Request\r\n\r\n");
     });
     const app = createServer();
-    const listen = (server: typeof app) =>
+    // macOS has no loopback aliases besides 127.0.0.1, so there the app also
+    // listens on IPv6 and ::1 is the address that differs from its own.
+    const isMac = process.platform === "darwin";
+    const listen = (server: typeof app, host = "127.0.0.1") =>
       new Promise<number>((resolve) =>
-        server.listen(0, "127.0.0.1", () =>
+        server.listen(0, host, () =>
           resolve((server.address() as { port: number }).port),
         ),
       );
@@ -163,13 +166,13 @@ describe("through the real upgrade proxy", () => {
         head,
       );
     });
-    const appPort = await listen(app);
+    const appPort = await listen(app, isMac ? "::" : undefined);
 
     const upgradeFrom = (localAddress: string, extra = "") =>
       new Promise<void>((resolve, reject) => {
         const socket = connect({
           port: appPort,
-          host: "127.0.0.1",
+          host: localAddress.includes(":") ? "::1" : "127.0.0.1",
           localAddress,
         });
         socket.on("error", reject);
@@ -180,13 +183,18 @@ describe("through the real upgrade proxy", () => {
         socket.resume();
       });
     try {
-      // Loopback aliases stand in for two browsers; the realtime process's
+      // Loopback addresses stand in for two browsers; the realtime process's
       // TCP peer is the app server (127.0.0.1) for both.
+      const spoofed = `X-Memoria-Upgrade-Client-Ip: ${signUpgradeClientIp("10.9.9.9", "x".repeat(40))}\r\n`;
+      if (isMac) {
+        await upgradeFrom("::1");
+        await upgradeFrom("127.0.0.1");
+        await upgradeFrom("::1", spoofed);
+        expect(seen).toEqual(["::1", "127.0.0.1", "::1"]);
+        return;
+      }
       await upgradeFrom("127.0.0.2");
-      await upgradeFrom(
-        "127.0.0.3",
-        `X-Memoria-Upgrade-Client-Ip: ${signUpgradeClientIp("10.9.9.9", "x".repeat(40))}\r\n`,
-      );
+      await upgradeFrom("127.0.0.3", spoofed);
       expect(seen).toEqual(["127.0.0.2", "127.0.0.3"]);
     } finally {
       app.close();

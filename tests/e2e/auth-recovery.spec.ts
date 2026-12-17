@@ -46,20 +46,29 @@ test("password reset revokes every existing production session", async ({
   ).toBeVisible();
 
   await expect
+    .poll(async () => (await page.request.get("/api/v1/canvases")).status(), {
+      timeout: 15_000,
+    })
+    .toBe(401);
+  await expect
     .poll(
       async () => (await secondPage.request.get("/api/v1/canvases")).status(),
       { timeout: 15_000 },
     )
     .toBe(401);
 
-  await signIn(page, email, newPassword);
-  await page.goto("/auth/login");
-  await page.getByLabel("Email").fill(email);
-  await page.getByLabel("Password", { exact: true }).fill(DEFAULT_PASSWORD);
-  await page.getByRole("button", { name: "Sign in" }).click();
+  // Check the old password in the unauthenticated reset context, after the
+  // reset page's delayed redirect, then prove the new password signs in.
+  await expect(resetPage).toHaveURL(/\/auth\/login$/);
+  await resetPage.getByLabel("Email").fill(email);
+  await resetPage
+    .getByLabel("Password", { exact: true })
+    .fill(DEFAULT_PASSWORD);
+  await resetPage.getByRole("button", { name: "Sign in" }).click();
   await expect(
-    page.getByRole("alert").filter({ hasText: /invalid/i }),
+    resetPage.getByRole("alert").filter({ hasText: /invalid/i }),
   ).toBeVisible();
+  await signIn(page, email, newPassword);
 
   await secondContext.close();
   await resetContext.close();

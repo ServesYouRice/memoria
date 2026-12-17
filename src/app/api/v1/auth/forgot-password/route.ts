@@ -104,7 +104,9 @@ export async function POST(request: NextRequest) {
         });
         await enqueueOutboxJob(tx, {
           type: PASSWORD_RESET_EMAIL_JOB,
-          payload: { resetTokenId: reset.id },
+          // Only the row ID enters the job. Keep secret field names out of
+          // the payload too: the outbox guard rejects anything named token.
+          payload: { resetId: reset.id },
           dedupeKey: `${PASSWORD_RESET_EMAIL_JOB}:${reset.id}`,
         });
       });

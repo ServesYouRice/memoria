@@ -9,13 +9,13 @@ import {
   createPasswordResetEmailHandler,
 } from "@/lib/email/outbox-handler";
 
-const resetTokenId = "clreset1234567890123456789";
+const resetId = "clreset1234567890123456789";
 
 function job() {
   return {
     id: "cldelivery12345678901234567",
     type: PASSWORD_RESET_EMAIL_JOB,
-    payload: { resetTokenId },
+    payload: { resetId },
   } as never;
 }
 
@@ -58,6 +58,9 @@ describe("password-reset outbox delivery", () => {
     await handler(job());
     await handler(job());
 
+    expect(prisma.passwordResetToken.findUnique).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { id: resetId } }),
+    );
     expect(send).toHaveBeenCalledTimes(1);
     expect(send).toHaveBeenCalledWith(
       { email: "ada@example.com", name: "Ada" },
@@ -116,7 +119,7 @@ describe("password-reset outbox delivery", () => {
         vi.fn(),
       )({
         id: "job",
-        payload: { resetTokenId, token: "raw" },
+        payload: { resetId, token: "raw" },
       } as never),
     ).rejects.toThrow();
   });

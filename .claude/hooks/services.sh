@@ -6,7 +6,7 @@
 # - redis-server from apt, with the shared cluster's Valkey ACL for memoria,
 #   on a free loopback port for each run.
 
-NODE_VERSION=26.13.0
+NODE_VERSION=26.15.0
 PNPM_VERSION=11.29.1
 NODE_HOME=/opt/node-v$NODE_VERSION
 PG18_VERSION=18.6.0-beta.19

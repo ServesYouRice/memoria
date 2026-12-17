@@ -99,9 +99,13 @@ test("two browsers co-edit the same note and converge", async ({
 
   // Both type into the same text at the same time.
   await ownerEditor.click();
-  await ownerEditor.press("Control+End");
+  await ownerEditor.press(
+    process.platform === "darwin" ? "Meta+ArrowDown" : "Control+End",
+  );
   await collaboratorEditor.click();
-  await collaboratorEditor.press("Control+Home");
+  await collaboratorEditor.press(
+    process.platform === "darwin" ? "Meta+ArrowUp" : "Control+Home",
+  );
   await Promise.all([
     ownerEditor.pressSequentially(" plus owner", { delay: 20 }),
     collaboratorEditor.pressSequentially("Collaborator says: ", { delay: 20 }),

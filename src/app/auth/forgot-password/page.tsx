@@ -123,12 +123,17 @@ export default function ForgotPasswordPage() {
         password.
       </Typography>
 
-      {success ? (
-        <Alert severity="success" sx={{ mb: 2 }}>
-          If an account exists with this email, you will receive password reset
-          instructions. Please check your email inbox (and spam folder).
-        </Alert>
-      ) : (
+      {/* Mount the live region before the response so assistive technology
+          announces its content when the form is replaced. */}
+      <Box role="alert" aria-atomic="true">
+        {success && (
+          <Alert severity="success" role="presentation" sx={{ mb: 2 }}>
+            If an account exists with this email, you will receive password
+            reset instructions. Please check your email inbox (and spam folder).
+          </Alert>
+        )}
+      </Box>
+      {!success && (
         <form onSubmit={handleSubmit(onSubmit)}>
           <Box sx={{ display: "flex", flexDirection: "column", gap: 2 }}>
             <TextField
