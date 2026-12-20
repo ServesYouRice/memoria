@@ -1,9 +1,10 @@
 import { type NextRequest, NextResponse } from "next/server";
-import { CanvasVersionKind, ItemType, Prisma } from "@/generated/prisma/client";
+import { CanvasVersionKind, ItemType } from "@/generated/prisma/client";
 import { z } from "zod";
 import { requireAuth, requireCanvasAccess } from "@/lib/api/auth";
 import { prisma } from "@/lib/db";
 import {
+  ApiError,
   ConflictError,
   NotFoundError,
   ValidationError,
@@ -14,6 +15,8 @@ import { LAUNCH_LIMITS } from "@/lib/policy/launch-limits";
 import { lockCanvasForMutation } from "@/lib/canvas/mutation-lock";
 import { parseCanvasItemContent } from "@/lib/validation/canvas-item";
 import { enqueueOutboxJob } from "@/lib/outbox/enqueue";
+import { captureCanvasSnapshot } from "@/lib/versions/snapshot";
+import { VERSION_HISTORY_FULL } from "@/lib/versions/restore-error";
 
 interface RouteContext {
   params: Promise<{ canvasId: string; versionId: string }>;
@@ -50,10 +53,32 @@ const snapshotSchema = z
   })
   .passthrough();
 
+// `keepCurrent: false` restores without first saving the state it replaces;
+// the client sends it only after the person chose that (IMP-160).
+const restoreBodySchema = z
+  .object({ keepCurrent: z.boolean().default(true) })
+  .strict();
+
+async function readRestoreBody(request: NextRequest) {
+  const text = await request.text();
+  return restoreBodySchema.parse(text.trim() ? JSON.parse(text) : {});
+}
+
+function cannotKeepCurrent(detail: string): never {
+  throw new ApiError(
+    409,
+    `https://memoria.local/errors/${VERSION_HISTORY_FULL}`,
+    "Current state not saved",
+    detail,
+    { code: VERSION_HISTORY_FULL },
+  );
+}
+
 export async function POST(request: NextRequest, { params }: RouteContext) {
   try {
     const { userId, email } = await requireAuth();
     const { canvasId, versionId } = paramsSchema.parse(await params);
+    const { keepCurrent } = await readRestoreBody(request);
     const result = await prisma.$transaction(
       async (tx) => {
         await tx.$executeRawUnsafe("SET LOCAL statement_timeout = '10000ms'");
@@ -103,6 +128,45 @@ export async function POST(request: NextRequest, { params }: RouteContext) {
             "Version item identity conflicts with another canvas",
           );
         const rowsJson = JSON.stringify(rows);
+
+        // Save the state being replaced as a manual version before anything
+        // changes, so a restore can be undone. A full history is never made
+        // room for by deleting a saved version (IMP-160).
+        if (keepCurrent) {
+          let current;
+          try {
+            current = await captureCanvasSnapshot(tx, canvasId);
+          } catch (error) {
+            if (!(error instanceof ValidationError)) throw error;
+            cannotKeepCurrent(
+              "This canvas is too large to save before restoring. Export it to keep a copy, or restore without saving it.",
+            );
+          }
+          if (
+            current.itemCount > 0 &&
+            current.contentHash !== version.contentHash
+          ) {
+            // The canvas mutation lock above also serializes manual saves.
+            const manualCount = await tx.canvasVersion.count({
+              where: { canvasId, kind: CanvasVersionKind.MANUAL },
+            });
+            if (manualCount >= LAUNCH_LIMITS.versionsPerCanvas)
+              cannotKeepCurrent(
+                `Version history is full (${LAUNCH_LIMITS.versionsPerCanvas} saved versions), so the current state cannot be saved first. Export the canvas to keep a copy, or restore without saving it.`,
+              );
+            await tx.canvasVersion.create({
+              data: {
+                canvasId,
+                kind: CanvasVersionKind.MANUAL,
+                createdById: userId,
+                contentHash: current.contentHash,
+                name: `Before restoring ${version.name}`.slice(0, 255),
+                snapshot: current.snapshot,
+                yjsState: current.yjsState,
+              },
+            });
+          }
+        }
 
         await tx.$executeRaw`
         WITH input AS (
@@ -163,39 +227,6 @@ export async function POST(request: NextRequest, { params }: RouteContext) {
             restoreRevision: { increment: 1 },
           },
           select: { restoreRevision: true },
-        });
-        // Only manual versions count against the cap; automatic ones are
-        // thinned by their own retention job (IMP-046).
-        const versionCount = await tx.canvasVersion.count({
-          where: { canvasId, kind: CanvasVersionKind.MANUAL },
-        });
-        if (versionCount >= LAUNCH_LIMITS.versionsPerCanvas) {
-          const oldest = await tx.canvasVersion.findMany({
-            where: {
-              canvasId,
-              kind: CanvasVersionKind.MANUAL,
-              id: { not: versionId },
-            },
-            orderBy: { createdAt: "asc" },
-            take: versionCount - LAUNCH_LIMITS.versionsPerCanvas + 1,
-            select: { id: true },
-          });
-          await tx.canvasVersion.deleteMany({
-            where: { id: { in: oldest.map((entry) => entry.id) } },
-          });
-        }
-        await tx.canvasVersion.create({
-          // A stored snapshot is never SQL NULL in practice, but the read type
-          // admits null; map it explicitly rather than widening the write type.
-          data: {
-            canvasId,
-            kind: CanvasVersionKind.MANUAL,
-            createdById: userId,
-            contentHash: version.contentHash,
-            name: `Restored ${version.name}`.slice(0, 255),
-            snapshot: version.snapshot ?? Prisma.JsonNull,
-            yjsState: version.yjsState,
-          },
         });
         const event = await tx.canvasEvent.create({
           data: {

@@ -208,6 +208,20 @@ export function useCreateVersion() {
 /**
  * Restore canvas to a version
  */
+/**
+ * A restore the server refused before changing anything; `code` is
+ * `version-history-full` when the current state could not be saved first.
+ */
+export class RestoreVersionError extends Error {
+  constructor(
+    message: string,
+    public code?: string,
+  ) {
+    super(message);
+    this.name = "RestoreVersionError";
+  }
+}
+
 export function useRestoreVersion() {
   const queryClient = useQueryClient();
 
@@ -215,21 +229,33 @@ export function useRestoreVersion() {
     mutationFn: async ({
       canvasId,
       versionId,
+      keepCurrent = true,
     }: {
       canvasId: string;
       versionId: string;
+      /** False restores without first saving the current state (IMP-160). */
+      keepCurrent?: boolean;
     }) => {
       const response = await apiFetch(
         `/api/v1/canvases/${canvasId}/versions/${versionId}/restore`,
         {
           method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ keepCurrent }),
         },
       );
-
-      return parseJson<Record<string, unknown>>(
-        response,
-        "Failed to restore version",
-      );
+      const payload = await response.json().catch(() => null);
+      if (!response.ok) {
+        const code =
+          payload && typeof payload === "object"
+            ? (payload as { code?: unknown }).code
+            : undefined;
+        throw new RestoreVersionError(
+          getErrorMessage(payload, "Failed to restore version"),
+          typeof code === "string" ? code : undefined,
+        );
+      }
+      return payload as Record<string, unknown>;
     },
     onSuccess: (_, variables) => {
       queryClient.invalidateQueries({ queryKey: canvasItemKeys.all });
