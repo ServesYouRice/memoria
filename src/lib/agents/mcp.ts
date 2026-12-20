@@ -29,7 +29,8 @@ import {
   requireScopedItem,
   searchScopedItems,
 } from "@/lib/agents/query-core";
-import { INBOX_CANVAS_NAME, saveToInbox } from "@/lib/agents/inbox";
+import { saveToInbox } from "@/lib/agents/inbox";
+import { findInbox } from "@/lib/services/inbox-destination";
 import { createAgentBoard, listAgentBoards } from "@/lib/agents/boards";
 import {
   PILES_SUGGESTION_KIND,
@@ -615,18 +616,12 @@ export async function executeMcpTool(
       const canvasId =
         typeof args.canvasId === "string"
           ? args.canvasId
-          : (
-              await prisma.canvas.findFirst({
-                where: {
-                  userId: context.userId,
-                  name: INBOX_CANVAS_NAME,
-                  id: { in: agentProfile.allowedCanvasIds },
-                  deletedAt: null,
-                },
-                orderBy: { createdAt: "asc" },
-                select: { id: true },
-              })
-            )?.id;
+          : await findInbox(prisma, context.userId).then((inbox) =>
+              // The recorded Inbox (IMP-162), only when this app may use it.
+              inbox && agentProfile.allowedCanvasIds.includes(inbox.id)
+                ? inbox.id
+                : undefined,
+            );
       if (!canvasId) {
         throw new NotFoundError("No Inbox canvas is shared with this app.");
       }

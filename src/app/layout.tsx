@@ -79,6 +79,9 @@ export default async function RootLayout({
                 content={sentry.release}
               />
             )}
+            {sentry.replay && (
+              <meta name={BROWSER_SENTRY_META.replay} content="true" />
+            )}
           </>
         )}
         <script

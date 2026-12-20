@@ -17,6 +17,7 @@ import {
   normalizeLinkUrl,
 } from "@/lib/services/duplicates";
 import { ItemType } from "@/types/canvas";
+import { privateInboxForCapture } from "@/lib/services/inbox-destination";
 
 export const INBOX_CANVAS_NAME = "Inbox";
 
@@ -103,18 +104,15 @@ export async function saveToInbox(input: {
         },
         select: { id: true, name: true },
       })
-    : await prisma.canvas.findFirst({
-        where: {
-          userId: input.actor.userId,
-          name: INBOX_CANVAS_NAME,
-          deletedAt: null,
-          ...(input.agentProfile.allowedCanvasIds.length > 0
-            ? { id: { in: input.agentProfile.allowedCanvasIds } }
-            : {}),
-        },
-        orderBy: { createdAt: "asc" },
-        select: { id: true, name: true },
-      });
+    : await privateInboxForCapture(prisma, input.actor.userId).then(
+        // The person's recorded Inbox (IMP-162), only when this app may use it.
+        (found) =>
+          found &&
+          (input.agentProfile.allowedCanvasIds.length === 0 ||
+            input.agentProfile.allowedCanvasIds.includes(found.id))
+            ? found
+            : null,
+      );
 
   if (!inbox) {
     throw new NotFoundError(

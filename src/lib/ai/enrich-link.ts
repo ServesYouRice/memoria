@@ -43,7 +43,12 @@ const SYSTEM_PROMPT = [
 ].join(" ");
 
 export type LinkAiSkipReason =
-  "not-configured" | "disabled" | "budget" | "provider-error";
+  | "not-configured"
+  | "disabled"
+  | "budget"
+  | "provider-error"
+  /** The person has not chosen AI for saved links (IMP-170). */
+  | "off";
 
 export interface LinkAiInput {
   userId: string;

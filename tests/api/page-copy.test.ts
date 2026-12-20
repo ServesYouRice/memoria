@@ -227,3 +227,43 @@ describe("link settings: your own tagging rules (IMP-106)", () => {
     });
   });
 });
+
+describe("link settings: AI for saved links is its own choice (IMP-170)", () => {
+  function patch(body: unknown) {
+    return patchLinkSettings(
+      new NextRequest("http://localhost/api/v1/ai/link-enrichment", {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(body),
+      }),
+      {},
+    );
+  }
+
+  it("reports AI off and names the provider before it is turned on", async () => {
+    mocks.aiAvailability.mockResolvedValueOnce({
+      configured: true,
+      source: "user",
+      provider: "openai",
+    } as never);
+    mocks.findUser.mockResolvedValue({ autoEnrichLinks: true });
+    const response = await getLinkSettings(
+      new NextRequest("http://localhost/api/v1/ai/link-enrichment"),
+      {},
+    );
+    expect(await response.json()).toMatchObject({
+      autoEnrichLinks: true,
+      aiEnrichLinks: false,
+      aiProvider: "openai",
+    });
+  });
+
+  it("saves AI on or off without touching page copies", async () => {
+    expect((await patch({ aiEnrichLinks: true })).status).toBe(200);
+    expect(mocks.updateUser).toHaveBeenLastCalledWith({
+      where: { id: "u1" },
+      data: { aiEnrichLinks: true },
+    });
+    expect((await patch({ aiEnrichLinks: "yes" })).status).toBe(400);
+  });
+});

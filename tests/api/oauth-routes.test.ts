@@ -287,6 +287,23 @@ describe("POST /api/oauth/authorize", () => {
     });
   });
 
+  it("passes the chosen access level to the service (IMP-164)", async () => {
+    sessionMocks.getCachedSession.mockResolvedValue({ user: { id: "u1" } });
+    serviceMocks.decideConsent.mockResolvedValue("https://claude.ai/cb?code=x");
+    const response = await authorizePost(
+      jsonRequest("http://localhost/api/oauth/authorize", {
+        ticket: "t",
+        approve: true,
+        canvasIds: ["c1"],
+        access: "read",
+      }),
+    );
+    expect(response.status).toBe(200);
+    expect(serviceMocks.decideConsent).toHaveBeenCalledWith(
+      expect.objectContaining({ access: "read" }),
+    );
+  });
+
   it("shows consent problems to the user instead of redirecting", async () => {
     sessionMocks.getCachedSession.mockResolvedValue({ user: { id: "u1" } });
     serviceMocks.decideConsent.mockRejectedValue(
