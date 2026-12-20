@@ -4,6 +4,25 @@ import {
   type OutboxJob,
   type PrismaClient,
 } from "@/generated/prisma/client";
+import { outboxJobClass } from "./job-class";
+
+/** Runnable queue age, by admission class; delayed retries have age zero. */
+export async function readOutboxQueueAges(prisma: PrismaClient) {
+  const rows = await prisma.outboxJob.groupBy({
+    by: ["type"],
+    where: { status: OutboxJobStatus.PENDING },
+    _min: { nextRunAt: true },
+  });
+  const ages = { urgentMail: 0, background: 0 };
+  for (const row of rows) {
+    const jobClass = outboxJobClass(row.type);
+    const age = row._min.nextRunAt
+      ? Math.max(0, (Date.now() - row._min.nextRunAt.getTime()) / 1_000)
+      : 0;
+    ages[jobClass] = Math.max(ages[jobClass], age);
+  }
+  return ages;
+}
 
 export function retryDelayMs(attempts: number): number {
   return Math.min(60 * 60 * 1000, 1000 * 2 ** Math.max(0, attempts - 1));
@@ -47,7 +66,7 @@ export async function claimOutboxJobs(
               AND "attempts" < "maxAttempts"
             )
           )
-        ORDER BY "nextRunAt", "createdAt"
+        ORDER BY "nextRunAt", "createdAt", "id"
         FOR UPDATE SKIP LOCKED
         LIMIT ${options.limit}
       )

@@ -48,9 +48,10 @@ export default async function HelpPage() {
         it, and its camera feed stays on your device.
       </InfoSection>
       <InfoSection title="Recovery">
-        Use version history to restore a canvas snapshot. Resetting a password
-        needs email to be set up on this installation. Account and credential
-        controls are available in Settings.
+        Use version history to restore a canvas snapshot. Restoring saves the
+        current state as a version first, so you can undo it. Resetting a
+        password needs email to be set up on this installation. Account and
+        credential controls are available in Settings.
       </InfoSection>
       <InfoSection title="Save from your phone">
         Send a link from any app on your phone to your Memoria Inbox. You need

@@ -113,7 +113,17 @@ describe("uploads on disk in production (IMP-100)", () => {
 });
 
 function healthy() {
-  prismaMock.$queryRaw.mockResolvedValue([]);
+  // The ledger as it is after `prisma migrate deploy`: every migration of this release finished.
+  const ledger = readdirSync(path.join(rootDir, "prisma/migrations"), {
+    withFileTypes: true,
+  })
+    .filter((entry) => entry.isDirectory())
+    .map((entry) => ({
+      migration_name: entry.name,
+      finished_at: new Date(),
+      rolled_back_at: null,
+    }));
+  prismaMock.$queryRaw.mockResolvedValue(ledger);
   redisMock.ping.mockResolvedValue("PONG");
   vi.stubEnv("UPLOAD_STORAGE", "local");
   vi.stubEnv("UPLOAD_LOCAL_DIR", "");
@@ -145,6 +155,17 @@ describe("set-up check (IMP-100)", () => {
     expect(sync.ok).toBe(false);
     expect(sync.fix).toBe(SETUP_CHECKS["sync-server"].fix);
     expect(sync.fix).toContain("edits will not save");
+  });
+
+  it("names the fix when this release's migrations have not run", async () => {
+    healthy();
+    prismaMock.$queryRaw.mockResolvedValue([]);
+    const checks = await runSetupChecks({
+      fetchImpl: (async () => new Response("{}")) as never,
+    });
+    const migrations = checks.find((c) => c.name === "migrations")!;
+    expect(migrations.ok).toBe(false);
+    expect(migrations.fix).toBe(SETUP_CHECKS.migrations.fix);
   });
 
   it("names the fix for a database or Redis that does not answer", async () => {

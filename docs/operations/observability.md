@@ -1,5 +1,16 @@
 # Observability
 
+The outbox worker reserves one admission slot for password resets, verification
+and registration invites. Other jobs keep their own FIFO capacity; bulk mail
+uses that background capacity too. A mixed worker uses at least two total slots
+even when `OUTBOX_CONCURRENCY=1`; the default four slots allow three background
+jobs and one urgent mail job. Reserved capacity is not borrowed by heavy jobs.
+Every 30 seconds its structured `Outbox queue age by class` log reports
+`queueAgeSeconds.urgentMail`, `queueAgeSeconds.background` and process memory.
+Queue age measures time since the earliest pending `nextRunAt`, with delayed
+retries clamped to zero. Compare these logs with mail-sink start timestamps in
+the mixed-load drill; a reserved slot cannot bound provider latency or CPU stalls.
+
 Launch-scale byte, item, timing, memory, export, and collaboration ceilings
 are recorded in [resource-budgets.md](resource-budgets.md). Treat a budget
 violation as a capacity incident; do not raise a limit before capturing a

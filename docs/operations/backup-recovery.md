@@ -84,7 +84,48 @@ fail. Never point `docker-compose.restore.yml` at production targets.
 ## Incident recovery
 
 Keep production read-only while validating the candidate restore. If validation
-passes, rotate database, S3, session, encryption, backup-manifest, email, and
-operator tokens before switching traffic. If validation fails, keep the old
+passes, rotate database, S3, session, backup-manifest, email, and operator
+tokens before switching traffic. Replace the record encryption key only as
+described under "Encryption keys", never by overwriting it. If validation fails, keep the old
 environment isolated, restore the preceding exact completed manifest, or apply
 a forward fix. Do not merge partial database and object snapshots.
+
+## Encryption keys
+
+Two kinds of secret need different care after a restore (IMP-165):
+
+- **Replaceable credentials** unlock a service and protect nothing already
+  stored: database and S3 passwords, `AUTH_SECRET` sessions, operator and cron
+  tokens, `BACKUP_MANIFEST_HMAC_KEY`, and email provider keys. Replace them
+  freely.
+- **Record keys** are needed to read data inside the backup.
+  `MODEL_CREDENTIAL_ENCRYPTION_KEY` encrypts saved AI keys, webhook signing
+  secrets and the links in queued emails (invites, password resets,
+  verification). Each stored value names its key version (`v1`, `v2`, ...).
+  Without that version's key, those values cannot be read. Two-factor secrets
+  are encrypted by the auth library with `AUTH_SECRET`; replacing it signs
+  everyone out and makes them set up two-factor again.
+
+Keep every record key version in the secret manager, separately from the
+backups, for as long as any retained backup was taken while it was in use.
+Note in the secret manager which backups each version covers.
+
+To replace the record key:
+
+1. Pick the next version. Set the old key in `MODEL_CREDENTIAL_PREVIOUS_KEYS`
+   as `v1:<old key>` (comma-separated for more), the new key in
+   `MODEL_CREDENTIAL_ENCRYPTION_KEY` and `MODEL_CREDENTIAL_ENCRYPTION_KEY_VERSION=v2`.
+   Deploy every process (app, worker, sync server) with the same values. New
+   values use `v2`; old ones, including queued emails, still read with `v1`.
+2. Run `pnpm exec tsx scripts/rotate-secret-key.ts --convert`. It re-encrypts
+   stored values in small batches and only replaces a value nobody changed in
+   the meantime, so it is safe to stop and run again. It prints counts only.
+3. Run `pnpm exec tsx scripts/rotate-secret-key.ts` until it reports no `v1`
+   records and "could not be read" is 0.
+4. Remove `v1` from `MODEL_CREDENTIAL_PREVIOUS_KEYS` only after that, and after
+   the last backup taken before step 3 has expired. Keep the `v1` key in the
+   secret manager until then.
+
+To restore a backup, deploy it with the key versions it names: the current key
+plus each older version in `MODEL_CREDENTIAL_PREVIOUS_KEYS`. Then rotate as
+above if the key may have been exposed.

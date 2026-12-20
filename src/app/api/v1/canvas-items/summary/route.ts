@@ -4,6 +4,10 @@ import { z } from "zod";
 import { requireAuth, requireCanvasAccess } from "@/lib/api/auth";
 import { withApiHandler } from "@/lib/api/route-handler";
 import { prisma } from "@/lib/db";
+import {
+  visibleItemTypeSql,
+  visibleItemTypeWhere,
+} from "@/lib/polls/availability";
 
 const querySchema = z.object({
   canvasId: z.string().cuid(),
@@ -51,18 +55,18 @@ export const GET = withApiHandler(async (request: Request) => {
       FROM "CanvasItem"
       WHERE "canvasId" = ${canvasId}
         AND "deletedAt" IS NULL
-        AND "type" <> 'POLL'::"ItemType"
+        ${visibleItemTypeSql()}
     `,
     prisma.canvasItem.groupBy({
       by: ["type"],
-      where: { canvasId, deletedAt: null, type: { not: "POLL" } },
+      where: { canvasId, deletedAt: null, type: visibleItemTypeWhere() },
       _count: { _all: true },
     }),
     prisma.$queryRaw<Array<{ tag: string; count: bigint }>>(Prisma.sql`
       SELECT tag, COUNT(*) AS count FROM "CanvasItem", unnest("tags") tag
       WHERE "canvasId" = ${canvasId}
         AND "deletedAt" IS NULL
-        AND "type" <> 'POLL'::"ItemType"
+        ${visibleItemTypeSql()}
       GROUP BY tag ORDER BY count DESC, tag ASC LIMIT 100
     `),
     prisma.$queryRaw<Array<{ revision: bigint }>>`

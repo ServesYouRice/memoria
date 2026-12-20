@@ -967,10 +967,20 @@ describe("collaboration sync server", () => {
         documentItems(editor.doc).has(shape.id)
       );
     });
-    const copy = await prisma.canvasVersion.findFirstOrThrow({
-      where: { canvasId: canvas.id, name: "Restored Before edits" },
+    // The edited state the restore replaced is kept as a version (IMP-160).
+    const kept = await prisma.canvasVersion.findFirstOrThrow({
+      where: { canvasId: canvas.id, name: "Before restoring Before edits" },
     });
-    expect(copy.yjsState).toEqual(version.yjsState);
+    const keptDoc = new Y.Doc();
+    Y.applyUpdate(keptDoc, kept.yjsState!);
+    expect(
+      (
+        readItemState(noteId, documentItems(keptDoc).get(noteId)) as {
+          content: { plainText: string };
+        } | null
+      )?.content.plainText,
+    ).toBe("Not Version one");
+    expect(documentItems(keptDoc).has(shape.id)).toBe(false);
   });
 });
 

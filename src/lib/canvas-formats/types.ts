@@ -7,7 +7,11 @@
 
 import { type ItemType } from "@/types/canvas";
 
-export const CANVAS_FILE_FORMATS = ["json-canvas", "excalidraw"] as const;
+export const CANVAS_FILE_FORMATS = [
+  "json-canvas",
+  "excalidraw",
+  "memoria",
+] as const;
 export type CanvasFileFormat = (typeof CANVAS_FILE_FORMATS)[number];
 
 /** Largest canvas file accepted. */
@@ -24,6 +28,8 @@ export interface PlannedItem {
   width: number;
   height: number;
   content: Record<string, unknown>;
+  /** Tags to keep (Memoria backups, IMP-159). */
+  tags?: string[];
   /** Arrows: the keys of the items their ends attach to. */
   startKey?: string;
   endKey?: string;

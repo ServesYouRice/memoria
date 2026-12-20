@@ -116,8 +116,8 @@ export function CanvasAccessiblePanel({
           border: "1px solid",
           borderColor: "divider",
           "&:not(:focus-visible)": {
-            width: 1,
-            height: 1,
+            width: "1px",
+            height: "1px",
             p: 0,
             m: 0,
             minWidth: 0,
@@ -145,8 +145,8 @@ export function CanvasAccessiblePanel({
           // Present in the accessibility tree at all times; only clipped out of
           // sight until focus enters.
           "&:not(:focus-within)": {
-            width: 1,
-            height: 1,
+            width: "1px",
+            height: "1px",
             overflow: "hidden",
             clip: "rect(0 0 0 0)",
             whiteSpace: "nowrap",

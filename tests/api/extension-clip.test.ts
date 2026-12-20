@@ -26,6 +26,10 @@ vi.mock("@/lib/policy/capacity", () => ({
 vi.mock("@/lib/services/link-enrichment", () => ({
   enqueueLinkEnrichment: mocks.enqueueLinkEnrichment,
 }));
+// The recorded private Inbox (IMP-162); the resolver has its own tests.
+vi.mock("@/lib/services/inbox-destination", () => ({
+  privateInboxForCapture: async () => ({ id: "inbox-1", name: "Inbox" }),
+}));
 vi.mock("@/lib/db", () => {
   const tx = {
     $queryRaw: vi.fn(async () => []),

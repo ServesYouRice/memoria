@@ -21,11 +21,9 @@ import { ConflictError } from "@/lib/errors";
 import { invalidateCanvasCache } from "@/lib/cache/canvas-cache";
 import { lockCanvasForMutation } from "@/lib/canvas/mutation-lock";
 import { recordCanvasItemEventsBatch } from "@/lib/collaboration/committed-events";
-import {
-  assertCanvasCapacity,
-  assertCanvasItemCapacity,
-} from "@/lib/policy/capacity";
+import { assertCanvasItemCapacity } from "@/lib/policy/capacity";
 import { findOpenSlot, INBOX_CANVAS_NAME } from "@/lib/agents/inbox";
+import { privateInboxForCapture } from "@/lib/services/inbox-destination";
 import { MAX_BOOKMARK_TITLE_LENGTH } from "@/lib/constants";
 import { parseCanvasItemContent } from "@/lib/validation/canvas-item";
 import { enqueueLinkEnrichment } from "@/lib/services/link-enrichment";
@@ -164,30 +162,16 @@ async function lockBatchKey(
   `;
 }
 
+/**
+ * The person's private Inbox, created when missing (IMP-162). A shared Inbox
+ * is refused with a 409 so the person picks a canvas on purpose.
+ */
 export async function findOrCreateInbox(
   tx: Prisma.TransactionClient,
   userId: string,
 ) {
-  const find = () =>
-    tx.canvas.findFirst({
-      where: { userId, name: INBOX_CANVAS_NAME, deletedAt: null },
-      orderBy: { createdAt: "asc" },
-      select: { id: true },
-    });
-  const existing = await find();
-  if (existing) return existing.id;
-
-  // The capacity check takes the per-user canvas lock, so a concurrent batch
-  // that created the Inbox meanwhile is visible on the second look.
-  await assertCanvasCapacity(tx, userId);
-  const raced = await find();
-  if (raced) return raced.id;
-
-  const created = await tx.canvas.create({
-    data: { userId, name: INBOX_CANVAS_NAME },
-    select: { id: true },
-  });
-  return created.id;
+  const inbox = await privateInboxForCapture(tx, userId, { create: true });
+  return inbox!.id;
 }
 
 /**

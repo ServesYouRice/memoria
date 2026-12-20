@@ -20,6 +20,13 @@ export const RESOURCE_BUDGETS = {
     maxHeapGrowthBytes: 64 * 1024 * 1024,
   },
   accountExport: {
+    /** One saved text can be 1 MiB, so a page stays around 10 MiB. */
+    databasePageSize: 10,
+    /**
+     * At most 1 MiB of UTF-8. PostgreSQL rewrites the whole snapshot for every
+     * slice, so much smaller slices make long histories slow.
+     */
+    snapshotChunkChars: 256 * 1024,
     maxUncompressedBytes: 384 * 1024 * 1024,
     maxArchiveBytes: 256 * 1024 * 1024,
     retentionMs: 24 * 60 * 60 * 1_000,

@@ -11,7 +11,7 @@
 
 import { type NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { ItemType, Prisma } from "@/generated/prisma/client";
+import { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/db";
 import { requireAuth, requireCanvasAccess } from "@/lib/api/auth";
 import { ConflictError, errorResponse } from "@/lib/errors";
@@ -26,7 +26,11 @@ import {
 } from "@/lib/validation/canvas-item";
 import type { CanvasItem } from "@/generated/prisma/client";
 import { ActivityType, logActivity } from "@/lib/activity";
-import { arePollsEnabled, requirePollsEnabled } from "@/lib/polls/availability";
+import {
+  requirePollsEnabled,
+  visibleItemTypeSql,
+  visibleItemTypeWhere,
+} from "@/lib/polls/availability";
 import {
   recordCanvasItemEvent,
   recordCanvasItemEventsBatch,
@@ -240,8 +244,8 @@ export async function GET(request: NextRequest) {
           canvasId: query.canvasId,
           id: { in: query.ids },
           deletedAt: null,
-          // Hidden like the list read while polls are disabled.
-          ...(arePollsEnabled() ? {} : { type: { not: ItemType.POLL } }),
+          // Hidden like the other reads while polls are disabled (IMP-167).
+          type: visibleItemTypeWhere(),
         },
       });
       return NextResponse.json({ items });
@@ -310,7 +314,8 @@ export async function GET(request: NextRequest) {
     // Base where clause (always applied)
     const baseWhere = {
       canvasId: query.canvasId,
-      type: query.type ?? { not: ItemType.POLL },
+      // Polls are listed while they are enabled (IMP-167).
+      type: query.type ?? visibleItemTypeWhere(),
       ...(query.includeDeleted ? {} : { deletedAt: null }),
       ...(query.tags?.length ? { tags: { hasEvery: query.tags } } : {}),
     };
@@ -336,7 +341,7 @@ export async function GET(request: NextRequest) {
       // Build type filter fragment
       const typeFilter = query.type
         ? Prisma.sql`AND "type" = ${query.type}::\"ItemType\"`
-        : Prisma.sql`AND "type" <> 'POLL'::\"ItemType\"`;
+        : visibleItemTypeSql();
 
       // Build deleted filter fragment
       const deletedFilter = query.includeDeleted

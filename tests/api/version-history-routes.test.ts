@@ -28,6 +28,16 @@ vi.mock("@/lib/db", () => ({
     $transaction: db.$transaction,
   },
 }));
+// Snapshot coverage (IMP-172) is read with raw SQL; covered by the
+// PostgreSQL suite.
+vi.mock("@/lib/versions/coverage", () => ({
+  readSnapshotCoverage: vi.fn(async () => ({
+    lastCapturedAt: null,
+    estimatedBytes: 0,
+    limitBytes: 1,
+    tooLarge: false,
+  })),
+}));
 vi.mock("@/lib/outbox/enqueue", () => ({
   enqueueOutboxJob: outbox.enqueueOutboxJob,
 }));

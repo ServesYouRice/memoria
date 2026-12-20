@@ -11,6 +11,8 @@ const consentDecisionSchema = z.object({
   approve: z.boolean(),
   canvasIds: z.array(z.string().max(64)).max(500).default([]),
   allowDirectWrites: z.boolean().default(false),
+  // IMP-164: read only, also add/comment/suggest, or also edit directly.
+  access: z.enum(["read", "contribute", "edit"]).optional(),
 });
 
 /**
@@ -32,6 +34,7 @@ export const POST = withApiHandler(async (request: NextRequest) => {
       userId: session.user.id,
       approve: data.approve,
       canvasIds: data.canvasIds,
+      ...(data.access ? { access: data.access } : {}),
       allowDirectWrites: data.allowDirectWrites,
     });
     return oauthJsonResponse({ redirectTo });
