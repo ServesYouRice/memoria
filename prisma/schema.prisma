@@ -24,6 +24,9 @@ model User {
   twoFactorEnabled Boolean   @default(false)
   /// Saved links get a title, tags and summary in the background (IMP-064).
   autoEnrichLinks  Boolean   @default(true)
+  /// Send saved links to the AI provider for a title, tags, summary and
+  /// embedding (IMP-170). Off until the person turns it on.
+  aiEnrichLinks    Boolean   @default(false)
   /// Look saved links up in a public web archive (IMP-094). Off by default;
   /// sends the link address to a third party.
   webArchiveLookup Boolean   @default(false)

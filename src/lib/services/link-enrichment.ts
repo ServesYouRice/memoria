@@ -98,17 +98,21 @@ export async function isLinkEnrichmentEnabled(
   return (await linkEnrichmentSettings(db, userId)).enabled;
 }
 
-/** Whether links get enriched, and the person's own tagging rules (IMP-106). */
+/**
+ * Whether links get enriched, whether the AI provider may see them (IMP-170,
+ * off until chosen), and the person's own tagging rules (IMP-106).
+ */
 async function linkEnrichmentSettings(
   db: TransactionClient,
   userId: string,
-): Promise<{ enabled: boolean; taggingRules: string | null }> {
+): Promise<{ enabled: boolean; ai: boolean; taggingRules: string | null }> {
   const user = await db.user.findUnique({
     where: { id: userId },
-    select: { autoEnrichLinks: true, taggingRules: true },
+    select: { autoEnrichLinks: true, aiEnrichLinks: true, taggingRules: true },
   });
   return {
     enabled: Boolean(user?.autoEnrichLinks),
+    ai: user?.aiEnrichLinks === true,
     taggingRules: user?.taggingRules ?? null,
   };
 }
@@ -383,29 +387,34 @@ export function createLinkEnrichmentHandler(
       }
     }
 
-    let ai: LinkAiResult;
-    try {
-      ai = await suggest({
-        userId: enrichment.userId,
-        url,
-        title: metadata?.title || saved.title,
-        description: metadata?.description || saved.description,
-        siteName: metadata?.siteName || saved.siteName,
-        pageText,
-        taggingRules: settings.taggingRules,
-        signal: context?.signal,
-      });
-    } catch (error) {
-      // A busy AI slot or a down budget store leaves the link PENDING and
-      // fails the job as retryable; on the last attempt the link finishes
-      // as a spent budget rather than staying PENDING.
-      if (!isTransientAiBudgetError(error)) throw error;
-      if (job.attempts < job.maxAttempts) throw error;
-      logger.info(
-        { itemId },
-        "AI stayed busy through every attempt; enriching without AI",
-      );
-      ai = { ok: false, reason: "budget" };
+    // The address, metadata and page text go to the AI provider only when
+    // the person chose it; read on every attempt, so a retry honours a
+    // change made while the job waited (IMP-170).
+    let ai: LinkAiResult = { ok: false, reason: "off" };
+    if (settings.ai) {
+      try {
+        ai = await suggest({
+          userId: enrichment.userId,
+          url,
+          title: metadata?.title || saved.title,
+          description: metadata?.description || saved.description,
+          siteName: metadata?.siteName || saved.siteName,
+          pageText,
+          taggingRules: settings.taggingRules,
+          signal: context?.signal,
+        });
+      } catch (error) {
+        // A busy AI slot or a down budget store leaves the link PENDING and
+        // fails the job as retryable; on the last attempt the link finishes
+        // as a spent budget rather than staying PENDING.
+        if (!isTransientAiBudgetError(error)) throw error;
+        if (job.attempts < job.maxAttempts) throw error;
+        logger.info(
+          { itemId },
+          "AI stayed busy through every attempt; enriching without AI",
+        );
+        ai = { ok: false, reason: "budget" };
+      }
     }
     context?.signal.throwIfAborted();
 

@@ -32,6 +32,14 @@ export default function PrivacyPage() {
         integrations is governed by the provider and configuration selected by
         the installation owner.
       </InfoSection>
+      <InfoSection title="Saved links">
+        When you save a link, this installation fetches the page to keep its
+        title, description, picture and a copy of its text. A link goes to an
+        AI provider only if you turn on &ldquo;Title, tag and summarize links
+        with AI&rdquo; in Settings. Then its address, title, description and
+        page text are sent to your AI provider, or the installation&apos;s if
+        you have none, for a title, tags, a summary and similar-link matching.
+      </InfoSection>
       <InfoSection title="Retention and control">
         You can edit or delete content, download a portable account export, and
         delete your account in Settings. Soft-deleted canvas items may remain
