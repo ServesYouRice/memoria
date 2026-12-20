@@ -27,8 +27,13 @@ test("account export and deletion remove durable and public data", async ({
   const exportButton = await hydrated(
     page.getByRole("button", { name: "Download account data" }),
   );
-  const exportPromise = page.waitForEvent("download");
   await exportButton.click();
+  // IMP-178: the archive is announced as ready; the download is a choice.
+  const archives = page.getByRole("list", { name: "Recent account archives" });
+  const downloadLink = archives.getByRole("link", { name: "Download" });
+  await expect(downloadLink).toBeVisible({ timeout: 60_000 });
+  const exportPromise = page.waitForEvent("download");
+  await downloadLink.click();
   const exportDownload = await exportPromise;
   expect(exportDownload.suggestedFilename()).toMatch(
     /^memoria-account-\d{4}-\d{2}-\d{2}\.jsonl\.gz$/,

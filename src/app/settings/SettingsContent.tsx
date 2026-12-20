@@ -870,102 +870,265 @@ function AiGroup() {
   );
 }
 
+/** One account export, as GET /api/v1/users/account/exports lists it. */
+type AccountExportRow = {
+  id: string;
+  status:
+    "QUEUED" | "RUNNING" | "COMPLETED" | "FAILED" | "CANCELLED" | "EXPIRED";
+  byteSize: string | null;
+  lastError: string | null;
+  expiresAt: string;
+  createdAt: string;
+  downloadReady: boolean;
+};
+
+const EXPORTS_URL = "/api/v1/users/account/exports";
+const EXPORT_POLL_MS = 1_000;
+
+function isActiveExport(row: AccountExportRow) {
+  return row.status === "QUEUED" || row.status === "RUNNING";
+}
+
+function formatBytes(value: string | null): string | null {
+  const bytes = Number(value);
+  if (!value || !Number.isFinite(bytes)) return null;
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function formatWhen(value: string): string {
+  return new Date(value).toLocaleString(undefined, {
+    dateStyle: "medium",
+    timeStyle: "short",
+  });
+}
+
+/** IMP-178: what one export row says about itself. */
+function describeExport(row: AccountExportRow): string {
+  const size = formatBytes(row.byteSize);
+  switch (row.status) {
+    case "QUEUED":
+      return "Waiting to start…";
+    case "RUNNING":
+      return "Preparing your archive…";
+    case "COMPLETED":
+      return row.downloadReady
+        ? `Ready${size ? ` · ${size}` : ""} · available until ${formatWhen(row.expiresAt)}`
+        : "Expired. Ask for a new archive.";
+    case "FAILED":
+      return `Could not be prepared${row.lastError ? `: ${row.lastError}` : "."}`;
+    case "CANCELLED":
+      return "Cancelled.";
+    case "EXPIRED":
+      return "Expired. Ask for a new archive.";
+  }
+}
+
+/**
+ * IMP-178: account exports live on the server. The list is read on load,
+ * so a job started before a reload or on another page is picked up again,
+ * and it is polled only while one is queued or running.
+ */
+function useAccountExports() {
+  const [rows, setRows] = useState<AccountExportRow[]>([]);
+  const [starting, setStarting] = useState(false);
+  const [cancellingId, setCancellingId] = useState<string | null>(null);
+  const [watchedId, setWatchedId] = useState<string | null>(null);
+
+  const mergeRow = React.useCallback((row: AccountExportRow) => {
+    setRows((current) => [row, ...current.filter((r) => r.id !== row.id)]);
+  }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void fetch(EXPORTS_URL, { signal: controller.signal })
+      .then(async (response) => {
+        if (!response.ok) return;
+        const body = (await response.json()) as {
+          exports?: AccountExportRow[];
+        };
+        const listed = body.exports ?? [];
+        setRows((current) => {
+          const known = new Set(current.map((row) => row.id));
+          return [...current, ...listed.filter((row) => !known.has(row.id))];
+        });
+        const active = listed.find(isActiveExport);
+        if (active) setWatchedId((id) => id ?? active.id);
+      })
+      .catch(() => undefined);
+    return () => controller.abort();
+  }, []);
+
+  useEffect(() => {
+    if (!watchedId) return;
+    const controller = new AbortController();
+    let timer: number | undefined;
+    const poll = async () => {
+      try {
+        const response = await fetch(`${EXPORTS_URL}/${watchedId}`, {
+          signal: controller.signal,
+        });
+        if (!response.ok) throw new Error("Failed to read export status");
+        const row = (await response.json()) as AccountExportRow;
+        if (controller.signal.aborted) return;
+        if (row.id) mergeRow(row);
+        if (row.status === "COMPLETED") {
+          // Ready to download; the download starts only when it is chosen.
+          toast.success("Your account archive is ready to download");
+        } else if (row.status === "FAILED") {
+          toast.error(row.lastError || "Account export failed");
+        }
+        if (isActiveExport(row)) {
+          timer = window.setTimeout(() => void poll(), EXPORT_POLL_MS);
+          return;
+        }
+      } catch (error) {
+        if ((error as Error).name === "AbortError") return;
+        timer = window.setTimeout(() => void poll(), EXPORT_POLL_MS * 5);
+        return;
+      }
+      setWatchedId((id) => (id === watchedId ? null : id));
+    };
+    timer = window.setTimeout(() => void poll(), EXPORT_POLL_MS);
+    return () => {
+      controller.abort();
+      window.clearTimeout(timer);
+    };
+  }, [watchedId, mergeRow]);
+
+  const start = async () => {
+    setStarting(true);
+    try {
+      const response = await fetch(EXPORTS_URL, { method: "POST" });
+      if (!response.ok) throw new Error("Failed to queue account export");
+      const created = (await response.json()) as Partial<AccountExportRow> & {
+        id: string;
+      };
+      mergeRow({
+        status: "QUEUED",
+        byteSize: null,
+        lastError: null,
+        expiresAt: new Date().toISOString(),
+        createdAt: new Date().toISOString(),
+        downloadReady: false,
+        ...created,
+      });
+      setWatchedId(created.id);
+    } catch (error) {
+      toast.error(
+        error instanceof Error
+          ? error.message
+          : "Failed to export account data",
+      );
+    } finally {
+      setStarting(false);
+    }
+  };
+
+  const cancel = async (exportId: string) => {
+    if (cancellingId) return;
+    setCancellingId(exportId);
+    try {
+      const response = await fetch(`${EXPORTS_URL}/${exportId}`, {
+        method: "DELETE",
+      });
+      if (!response.ok) throw new Error("Failed to cancel account export");
+      const row = (await response.json().catch(() => null)) as {
+        status?: AccountExportRow["status"];
+      } | null;
+      setRows((current) =>
+        current.map((r) =>
+          r.id === exportId
+            ? { ...r, status: row?.status ?? "CANCELLED", downloadReady: false }
+            : r,
+        ),
+      );
+      setWatchedId((id) => (id === exportId ? null : id));
+      toast.info("Account export cancelled");
+    } catch {
+      toast.error("Could not cancel the account export. Try again.");
+    } finally {
+      setCancellingId(null);
+    }
+  };
+
+  return { rows, starting, cancellingId, start, cancel };
+}
+
+function AccountExportPanel({
+  rows,
+  starting,
+  cancellingId,
+  start,
+  cancel,
+}: ReturnType<typeof useAccountExports>) {
+  const busy = starting || rows.some(isActiveExport);
+  const recent = rows.slice(0, 3);
+  return (
+    <>
+      <Button
+        variant="outlined"
+        startIcon={<DownloadIcon />}
+        onClick={() => void start()}
+        disabled={busy}
+      >
+        {busy ? "Preparing archive…" : "Download account data"}
+      </Button>
+      {recent.length > 0 && (
+        <List dense aria-label="Recent account archives" sx={{ mt: 1.5 }}>
+          {recent.map((row) => (
+            <ListItem
+              key={row.id}
+              disableGutters
+              sx={{ flexWrap: "wrap", gap: 1 }}
+            >
+              <ListItemText
+                primary={`Asked for ${formatWhen(row.createdAt)}`}
+                secondary={
+                  <span role={isActiveExport(row) ? "status" : undefined}>
+                    {describeExport(row)}
+                  </span>
+                }
+                sx={{ minWidth: 0, flex: "1 1 220px" }}
+              />
+              {row.status === "COMPLETED" && row.downloadReady && (
+                <Button
+                  component="a"
+                  size="small"
+                  variant="contained"
+                  href={`${EXPORTS_URL}/${row.id}/download`}
+                  download
+                  startIcon={<DownloadIcon />}
+                >
+                  Download
+                </Button>
+              )}
+              {isActiveExport(row) && (
+                <Button
+                  size="small"
+                  color="error"
+                  onClick={() => void cancel(row.id)}
+                  disabled={cancellingId !== null}
+                >
+                  Cancel export
+                </Button>
+              )}
+            </ListItem>
+          ))}
+        </List>
+      )}
+    </>
+  );
+}
+
 function DataGroup() {
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const [deleteConfirmText, setDeleteConfirmText] = useState("");
   const [deletePassword, setDeletePassword] = useState("");
   const [deleting, setDeleting] = useState(false);
-  const [exporting, setExporting] = useState(false);
-  const [activeExportId, setActiveExportId] = useState<string | null>(null);
-  const [cancellingExport, setCancellingExport] = useState(false);
-  const exportControllerRef = useRef<AbortController | null>(null);
+  const exports = useAccountExports();
   const deleteBlocked = deleteConfirmText !== "DELETE" || !deletePassword;
-
-  const handleExportAccount = async () => {
-    const controller = new AbortController();
-    exportControllerRef.current?.abort();
-    exportControllerRef.current = controller;
-    try {
-      setExporting(true);
-      const response = await fetch("/api/v1/users/account/exports", {
-        method: "POST",
-        signal: controller.signal,
-      });
-      if (!response.ok) throw new Error("Failed to queue account export");
-      const created = (await response.json()) as { id: string };
-      setActiveExportId(created.id);
-
-      let completed = false;
-      for (let attempt = 0; attempt < 600; attempt += 1) {
-        await new Promise((resolve) => window.setTimeout(resolve, 1_000));
-        const statusResponse = await fetch(
-          `/api/v1/users/account/exports/${created.id}`,
-          { signal: controller.signal },
-        );
-        if (!statusResponse.ok) throw new Error("Failed to read export status");
-        const status = (await statusResponse.json()) as {
-          status: string;
-          lastError?: string | null;
-        };
-        if (status.status === "COMPLETED") {
-          completed = true;
-          break;
-        }
-        if (status.status === "FAILED") {
-          throw new Error(status.lastError || "Account export failed");
-        }
-        if (status.status === "CANCELLED" || status.status === "EXPIRED") {
-          throw new DOMException("Account export cancelled", "AbortError");
-        }
-      }
-      if (!completed) throw new Error("Account export timed out");
-
-      const anchor = document.createElement("a");
-      anchor.href = `/api/v1/users/account/exports/${created.id}/download`;
-      anchor.download = `memoria-account-${new Date().toISOString().slice(0, 10)}.jsonl.gz`;
-      document.body.appendChild(anchor);
-      anchor.click();
-      anchor.remove();
-      toast.success("Account export downloaded");
-    } catch (error) {
-      if ((error as Error).name !== "AbortError") {
-        toast.error(
-          error instanceof Error
-            ? error.message
-            : "Failed to export account data",
-        );
-      }
-    } finally {
-      if (exportControllerRef.current === controller) {
-        exportControllerRef.current = null;
-      }
-      setActiveExportId(null);
-      setExporting(false);
-    }
-  };
-
-  const handleCancelExport = async () => {
-    if (!activeExportId || cancellingExport) return;
-    const exportId = activeExportId;
-    setCancellingExport(true);
-    try {
-      const response = await fetch(
-        `/api/v1/users/account/exports/${exportId}`,
-        {
-          method: "DELETE",
-        },
-      );
-      if (!response.ok) throw new Error("Failed to cancel account export");
-      // Stop polling only once the server confirms; the poll loop treats the
-      // abort as a quiet AbortError, so this is the one cancelled toast.
-      exportControllerRef.current?.abort();
-      toast.info("Account export cancelled");
-    } catch {
-      toast.error("Could not cancel the account export. Try again.");
-    } finally {
-      setCancellingExport(false);
-    }
-  };
 
   // Account deletion
   const handleDeleteAccount = async () => {
@@ -1010,28 +1173,11 @@ function DataGroup() {
         <Typography variant="body2" sx={{ color: "text.secondary", mb: 2 }}>
           Download one file with everything you have stored: your profile,
           workspaces, canvases, items, sharing settings, comments, activity,
-          preferences and uploaded files. A large download is prepared in the
-          background, and the file is removed after 24 hours.
+          preferences and uploaded files. The file is prepared in the
+          background, so you can leave this page. It is removed 24 hours after
+          you ask for it.
         </Typography>
-        <Stack direction="row" spacing={1}>
-          <Button
-            variant="outlined"
-            startIcon={<DownloadIcon />}
-            onClick={handleExportAccount}
-            disabled={exporting}
-          >
-            {exporting ? "Building secure archive…" : "Download account data"}
-          </Button>
-          {exporting && activeExportId && (
-            <Button
-              color="error"
-              onClick={handleCancelExport}
-              disabled={cancellingExport}
-            >
-              Cancel export
-            </Button>
-          )}
-        </Stack>
+        <AccountExportPanel {...exports} />
       </SettingsSection>
 
       <SettingsSection icon={<DeleteIcon />} title="Delete account" danger>

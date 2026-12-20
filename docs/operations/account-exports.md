@@ -51,7 +51,10 @@ worker fails closed when either meter is exceeded, cleans up partial private
 objects, and records a terminal failed export rather than silently truncating
 the archive.
 
-Exports are retained for 24 hours after completion. Cancellation is checked
+An export expires 24 hours after it is requested: `expiresAt` is set when
+the job is queued, Settings shows it, and the download route refuses an
+expired archive. Settings reads recent exports on load, so a job started
+before a reload or on another page is picked up again. Cancellation is checked
 between pages and upload chunks; a cancellation request marks the export
 cancelled and schedules deletion of any already-written object. A durable
 delete job also removes expired output. See

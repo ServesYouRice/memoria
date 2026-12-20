@@ -145,3 +145,108 @@ describe("account export cancellation", () => {
     expect(mocks.toastError).not.toHaveBeenCalled();
   });
 });
+
+/** IMP-178: exports are read back from the server, not kept in the page. */
+describe("account export resume and download", () => {
+  const base = {
+    byteSize: null,
+    lastError: null,
+    createdAt: "2026-12-20T09:00:00.000Z",
+    expiresAt: "2026-12-21T09:00:00.000Z",
+    downloadReady: false,
+  };
+
+  function listing(rows: unknown[], poll?: () => unknown) {
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (url === "/api/v1/users/account/exports" && !init?.method) {
+        return respond(true, { exports: rows });
+      }
+      if (url === "/api/v1/users/account/exports/exp-9" && poll) {
+        return respond(true, poll());
+      }
+      return respond(false, {});
+    });
+  }
+
+  function open() {
+    render(
+      <SettingsContent
+        user={{ id: "u1", name: "Ada", email: "a@x.io" }}
+        section="data"
+      />,
+    );
+  }
+
+  it("picks up a queued export after a reload and offers its download", async () => {
+    let polls = 0;
+    listing([{ ...base, id: "exp-9", status: "QUEUED" }], () => {
+      polls += 1;
+      return polls < 2
+        ? { ...base, id: "exp-9", status: "RUNNING" }
+        : {
+            ...base,
+            id: "exp-9",
+            status: "COMPLETED",
+            byteSize: "2048",
+            downloadReady: true,
+          };
+    });
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click");
+    open();
+    expect(
+      await screen.findByRole("button", { name: "Cancel export" }),
+    ).toBeTruthy();
+    const download = await screen.findByRole(
+      "link",
+      { name: "Download" },
+      { timeout: 5_000 },
+    );
+    expect(download.getAttribute("href")).toBe(
+      "/api/v1/users/account/exports/exp-9/download",
+    );
+    expect(screen.getByText(/Ready · 2\.0 KB · available until/)).toBeTruthy();
+    // Ready is announced; nothing claims the file was downloaded.
+    expect(mocks.toastSuccess).toHaveBeenCalledWith(
+      "Your account archive is ready to download",
+    );
+    expect(click).not.toHaveBeenCalled();
+    click.mockRestore();
+  });
+
+  it("shows why preparation failed and lets the person try again", async () => {
+    listing([
+      { ...base, id: "exp-8", status: "FAILED", lastError: "Too large" },
+    ]);
+    open();
+    expect(
+      await screen.findByText("Could not be prepared: Too large"),
+    ).toBeTruthy();
+    expect(
+      (
+        screen.getByRole("button", {
+          name: "Download account data",
+        }) as HTMLButtonElement
+      ).disabled,
+    ).toBe(false);
+  });
+
+  it("marks an expired archive and offers no download", async () => {
+    listing([
+      { ...base, id: "exp-7", status: "COMPLETED", downloadReady: false },
+      { ...base, id: "exp-6", status: "EXPIRED" },
+    ]);
+    open();
+    expect(
+      await screen.findAllByText("Expired. Ask for a new archive."),
+    ).toHaveLength(2);
+    expect(screen.queryByRole("link", { name: "Download" })).toBeNull();
+  });
+
+  it("states the retention the server applies", () => {
+    listing([]);
+    open();
+    expect(
+      screen.getByText(/removed 24 hours after\s+you ask for it/),
+    ).toBeTruthy();
+  });
+});
