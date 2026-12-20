@@ -39,7 +39,15 @@ export interface CanvasViewControlsProps {
   onGridToggle: () => void;
   snapEnabled: boolean;
   onSnapToggle?: () => void;
+  /**
+   * IMP-166: the add bar is shown at the bottom centre. Until both fit side
+   * by side, these controls sit above it so they never cover a tool.
+   */
+  aboveAddBar?: boolean;
 }
+
+/** Below this width the full add bar and these controls would overlap. */
+const SIDE_BY_SIDE_QUERY = "@media (max-width:1279.95px)";
 
 /**
  * IMP-084: the view tools (zoom, fit, grid, snap) in one corner of the
@@ -53,6 +61,7 @@ export function CanvasViewControls({
   onGridToggle,
   snapEnabled,
   onSnapToggle,
+  aboveAddBar = false,
 }: CanvasViewControlsProps) {
   return (
     <Paper
@@ -63,6 +72,8 @@ export function CanvasViewControls({
         position: "absolute",
         right: 16,
         bottom: 16,
+        // The add bar is 60px tall at 16px from the bottom; keep an 8px gap.
+        ...(aboveAddBar && { [SIDE_BY_SIDE_QUERY]: { bottom: 84 } }),
         zIndex: 100,
         display: { xs: "none", sm: "flex" },
         alignItems: "center",

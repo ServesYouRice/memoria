@@ -44,6 +44,9 @@ export interface CanvasAddBarProps {
   onAddPdf?: () => void;
 }
 
+/** The full bar is about 670px wide with every tool; below this it is compact. */
+export const ADD_BAR_COMPACT_QUERY = "(max-width:719.95px)";
+
 type BarEntry = {
   key: string;
   label: string;
@@ -123,8 +126,9 @@ export function CanvasAddBar({
   onAddPdf,
 }: CanvasAddBarProps) {
   const { activeTool, setActiveTool } = useCanvasStore();
-  // Below `sm` only five tools fit; the rest sit under "More".
-  const compact = useMediaQuery("(max-width:599.95px)", { noSsr: true });
+  // Narrower than the full bar (IMP-166), five tools show and the rest sit
+  // under "More".
+  const compact = useMediaQuery(ADD_BAR_COMPACT_QUERY, { noSsr: true });
   const [moreAnchor, setMoreAnchor] = React.useState<HTMLElement | null>(null);
 
   const pointers: BarEntry[] = [

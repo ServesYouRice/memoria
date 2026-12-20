@@ -2455,6 +2455,7 @@ function CanvasBoardContent({ canvasId }: CanvasBoardProps) {
                   ? () => setSnapToGridEnabled(!snapToGridEnabled)
                   : undefined
               }
+              aboveAddBar={canEdit}
             />
           )}
           {isOwner &&
