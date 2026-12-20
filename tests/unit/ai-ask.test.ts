@@ -54,7 +54,12 @@ import {
   resolveAskOutput,
   type AskRetrievedItem,
 } from "@/lib/ai/ask-schema";
-import { askMemoria, retrieveOwnedItems, searchOwnedItems } from "@/lib/ai/ask";
+import {
+  askMemoria,
+  nearestOwnedItemIds,
+  retrieveOwnedItems,
+  searchOwnedItems,
+} from "@/lib/ai/ask";
 
 function item(id: string, overrides: Partial<AskRetrievedItem> = {}) {
   return {
@@ -336,6 +341,39 @@ describe("retrieval is scoped to the requesting user", () => {
       }),
     );
     expect(items.map((entry) => entry.id)).toEqual(["near"]);
+  });
+
+  it("ranks every embedding beyond 2,000 rows with deterministic ties and bounded pages", async () => {
+    const rows = Array.from({ length: 2_003 }, (_, index) => ({
+      id: `embedding-${String(index).padStart(5, "0")}`,
+      itemId: `item-${String(index).padStart(5, "0")}`,
+      vector: index >= 2_000 ? [1, 0] : [0.1, 1],
+    }));
+    mocks.itemEmbeddingFindMany.mockImplementation(async ({ where, take }) =>
+      rows.filter((row) => !where.id || row.id > where.id.gt).slice(0, take),
+    );
+    expect(
+      await nearestOwnedItemIds(
+        "user-1",
+        { provider: "openai", model: "test", vector: [1, 0] },
+        2,
+        { kind: "tag", tag: "work" },
+      ),
+    ).toEqual(["item-02000", "item-02001"]);
+    expect(mocks.itemEmbeddingFindMany.mock.calls.length).toBeGreaterThan(1);
+    for (const [query] of mocks.itemEmbeddingFindMany.mock.calls) {
+      expect(query.take).toBeLessThanOrEqual(256);
+      expect(query.orderBy).toEqual({ id: "asc" });
+      expect(query.where).toMatchObject({
+        provider: "openai",
+        model: "test",
+        item: {
+          tags: { has: "work" },
+          deletedAt: null,
+          canvas: { userId: "user-1", isTemplate: false, deletedAt: null },
+        },
+      });
+    }
   });
 
   it("falls back to text search when there is no embedder", async () => {

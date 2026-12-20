@@ -1,6 +1,9 @@
 import { prisma } from "@/lib/db";
 import { getRedisClient } from "@/lib/cache/redis-client";
 import { checkPrivateUploadStorage } from "@/lib/uploads/private-storage";
+import { readdir } from "node:fs/promises";
+import { join } from "node:path";
+import type { PrismaClient } from "@/generated/prisma/client";
 
 export type ReadinessStatus = "ready" | "degraded" | "unavailable";
 export type ReadinessEffect = "traffic" | "feature";
@@ -28,7 +31,59 @@ export const READINESS_POLICY = {
   "upload-storage": "feature",
 } as const satisfies Record<ReadinessCheckDefinition["name"], ReadinessEffect>;
 
-export function defaultChecks(): ReadinessCheckDefinition[] {
+let releaseMigrations: Promise<string[]> | undefined;
+
+function requiredReleaseMigrations() {
+  // The immutable image carries this release's migrations. Never derive the
+  // requirement from the database: it may already contain the next release.
+  return (releaseMigrations ??= readdir(
+    join(process.cwd(), "prisma/migrations"),
+    {
+      withFileTypes: true,
+    },
+  )
+    .then((entries) => {
+      const names = entries
+        .filter((entry) => entry.isDirectory())
+        .map((entry) => entry.name);
+      if (names.length === 0) throw new Error("release migrations missing");
+      return names;
+    })
+    .catch((error: unknown) => {
+      // Read again on the next probe; one failed read must not stick.
+      releaseMigrations = undefined;
+      throw error;
+    }));
+}
+
+export async function checkReleaseMigrations(
+  required: readonly string[],
+  database: Pick<PrismaClient, "$queryRaw"> = prisma,
+) {
+  const rows = await database.$queryRaw<
+    Array<{
+      migration_name: string;
+      finished_at: Date | null;
+      rolled_back_at: Date | null;
+    }>
+  >`
+    SELECT "migration_name", "finished_at", "rolled_back_at"
+    FROM "_prisma_migrations"
+    WHERE "migration_name" = ANY(${[...required]}::text[])
+  `;
+  const finished = new Set(
+    rows
+      .filter((row) => row.finished_at && !row.rolled_back_at)
+      .map((row) => row.migration_name),
+  );
+  if (required.some((name) => !finished.has(name))) {
+    throw new Error("release schema migrations incomplete");
+  }
+}
+
+export function defaultChecks(
+  requiredMigrations?: readonly string[],
+): ReadinessCheckDefinition[] {
   return [
     {
       name: "database",
@@ -39,14 +94,9 @@ export function defaultChecks(): ReadinessCheckDefinition[] {
       name: "migrations",
       effect: READINESS_POLICY.migrations,
       run: async () => {
-        const rows = await prisma.$queryRaw`
-          SELECT 1 FROM "_prisma_migrations"
-          WHERE "finished_at" IS NULL AND "rolled_back_at" IS NULL
-          LIMIT 1
-        `;
-        if (Array.isArray(rows) && rows.length > 0) {
-          throw new Error("migration incomplete");
-        }
+        const required =
+          requiredMigrations ?? (await requiredReleaseMigrations());
+        await checkReleaseMigrations(required);
       },
     },
     {
