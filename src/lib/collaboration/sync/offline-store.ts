@@ -403,6 +403,24 @@ export async function pruneOfflineCache(
   await done;
 }
 
+/**
+ * Names of the canvases whose device copy holds edits the sync server has not
+ * confirmed (IMP-161), so sign-out can say what would be lost. Unnamed
+ * canvases are listed as "Untitled canvas".
+ */
+export async function listUnsyncedCanvases(): Promise<string[]> {
+  if (!hasIndexedDb()) return [];
+  const db = await openDatabase();
+  const transaction = db.transaction([DOCUMENTS, OWNER], "readonly");
+  const owner = await result(transaction.objectStore(OWNER).get(OWNER_KEY));
+  const records = (await result(
+    transaction.objectStore(DOCUMENTS).getAll(),
+  )) as DocumentRecord[];
+  return records
+    .filter((record) => record.userId === owner && record.unsavedChanges > 0)
+    .map((record) => record.canvasName?.trim() || "Untitled canvas");
+}
+
 /** Sign-out: delete every device copy and cached canvas page shell. */
 export async function clearOfflineCache(): Promise<void> {
   const work: Promise<void>[] = [deleteCanvasShells()];

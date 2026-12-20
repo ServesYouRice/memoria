@@ -13,6 +13,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   signOutAndRedirect: vi.fn(),
+  confirmDiscardUnsynced: vi.fn(),
   toastError: vi.fn(),
   toastSuccess: vi.fn(),
 }));
@@ -22,6 +23,7 @@ vi.mock("next/navigation", () => ({
 }));
 vi.mock("@/lib/auth-client", () => ({
   signOutAndRedirect: mocks.signOutAndRedirect,
+  confirmDiscardUnsynced: mocks.confirmDiscardUnsynced,
 }));
 vi.mock("sonner", () => ({
   toast: { error: mocks.toastError, success: mocks.toastSuccess },
@@ -60,6 +62,7 @@ function respond(ok: boolean, body: unknown) {
 
 beforeEach(() => {
   mocks.signOutAndRedirect.mockReset().mockResolvedValue(undefined);
+  mocks.confirmDiscardUnsynced.mockReset().mockResolvedValue(true);
   mocks.toastError.mockReset();
   mocks.toastSuccess.mockReset();
   fetchMock.mockReset();
@@ -99,11 +102,26 @@ describe("settings password change", () => {
     await waitFor(() =>
       expect(mocks.signOutAndRedirect).toHaveBeenCalledWith("/auth/login", {
         navigateOnError: true,
+        // Unsynced edits were confirmed before the change (IMP-161).
+        discardUnsynced: true,
       }),
     );
     expect(mocks.toastSuccess).toHaveBeenCalledWith(
       expect.stringMatching(/sign in/i),
     );
+  });
+
+  it("changes nothing when the person keeps their unsynced edits (IMP-161)", async () => {
+    mocks.confirmDiscardUnsynced.mockResolvedValue(false);
+    await submitPasswordChange();
+    expect(mocks.confirmDiscardUnsynced).toHaveBeenCalledWith(
+      "Changing your password",
+    );
+    expect(fetchMock).not.toHaveBeenCalledWith(
+      "/api/v1/users/change-password",
+      expect.anything(),
+    );
+    expect(mocks.signOutAndRedirect).not.toHaveBeenCalled();
   });
 
   it("keeps the session and shows the error when the change fails", async () => {
