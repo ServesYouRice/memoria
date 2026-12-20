@@ -149,7 +149,8 @@ export function RegisterForm({ mode = "open" }: RegisterFormProps) {
 
       {mode === "invite" && !inviteToken && (
         <Alert severity="info" sx={{ mb: 3 }}>
-          An invitation link is required to create an account.
+          You need an invitation link to make an account here. Ask the person
+          who runs this server to invite you.
         </Alert>
       )}
 

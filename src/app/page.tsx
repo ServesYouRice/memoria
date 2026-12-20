@@ -14,6 +14,7 @@ import { MemoriaLogo } from "@/components/MemoriaLogo";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { LandingInteractiveHero } from "@/components/LandingInteractiveHero";
 import { LAUNCH_LIMITS } from "@/lib/policy/launch-limits";
+import { env } from "@/lib/env";
 
 // Pictures of a real canvas (IMP-081), one per colour mode. The app sets
 // data-theme on <html> before paint, so the matching one shows without a
@@ -78,12 +79,12 @@ const STRENGTHS = [
     text: `Up to ${LAUNCH_LIMITS.canvasesPerUser} canvases, each with up to ${LAUNCH_LIMITS.itemsPerCanvas.toLocaleString("en-US")} items.`,
   },
   {
-    title: "AI on your own key, no credits",
-    text: "Connect your own AI provider key. Memoria sells no credits and counts no AI quota of its own.",
+    title: "AI without buying credits",
+    text: "Use your own AI provider key, or the AI this server offers within a daily allowance its operator sets. Memoria sells no credits.",
   },
   {
-    title: "Agents suggest, you approve",
-    text: "AI agents you connect propose changes; nothing moves until you approve it, and you can undo it afterwards.",
+    title: "You decide what agents change",
+    text: "AI agents you connect propose changes for you to approve. You can let one add and rearrange items directly, and undo any change afterwards.",
   },
   {
     title: "Keeps working offline",
@@ -94,6 +95,34 @@ const STRENGTHS = [
     text: "Host your own copy. Passkeys, two-step codes and exporting everything are part of every copy.",
   },
 ];
+
+type RegistrationMode = "open" | "invite" | "closed";
+
+/**
+ * IMP-176: the calls to action follow REGISTRATION_MODE, so an invite-only
+ * or closed server never offers a sign-up form that cannot be used.
+ * Invitation links go straight to /auth/register and are not affected.
+ */
+const ACCESS_COPY: Record<
+  RegistrationMode,
+  { primary: { label: string; href: string }; note: string | null; cta: string }
+> = {
+  open: {
+    primary: { label: "Create account", href: "/auth/register" },
+    note: null,
+    cta: "Make an account, open a canvas and drop in your first note.",
+  },
+  invite: {
+    primary: { label: "Sign in", href: "/auth/login" },
+    note: "New accounts need an invitation. Open the link in your invitation email.",
+    cta: "Sign in, or open your invitation link to make an account.",
+  },
+  closed: {
+    primary: { label: "Sign in", href: "/auth/login" },
+    note: "This server is not taking new accounts.",
+    cta: "Sign in to open your canvases.",
+  },
+};
 
 type Picture = { name: string; width: number; height: number; alt: string };
 
@@ -140,6 +169,7 @@ export default async function Home() {
   if (session?.user) {
     redirect("/dashboard");
   }
+  const access = ACCESS_COPY[env.REGISTRATION_MODE];
 
   return (
     <Box sx={{ minHeight: "100dvh", bgcolor: "background.default" }}>
@@ -209,14 +239,18 @@ export default async function Home() {
               Lay out your ideas the way you think about them, then share the
               canvas with the people you plan with.
             </Typography>
-            <Button href="/auth/register" variant="contained" size="large">
-              Create account
+            <Button href={access.primary.href} variant="contained" size="large">
+              {access.primary.label}
             </Button>
             <Typography variant="body2" sx={{ color: "text.secondary", mt: 2 }}>
-              Already have an account?{" "}
-              <Link href="/auth/login" sx={{ fontWeight: 600 }}>
-                Sign in
-              </Link>
+              {access.note ?? (
+                <>
+                  Already have an account?{" "}
+                  <Link href="/auth/login" sx={{ fontWeight: 600 }}>
+                    Sign in
+                  </Link>
+                </>
+              )}
             </Typography>
           </Box>
 
@@ -355,10 +389,10 @@ export default async function Home() {
             Start your first canvas
           </Typography>
           <Typography sx={{ opacity: 0.9, maxWidth: 480, mx: "auto", mb: 4 }}>
-            Make an account, open a canvas and drop in your first note.
+            {access.cta}
           </Typography>
           <Button
-            href="/auth/register"
+            href={access.primary.href}
             size="large"
             variant="contained"
             sx={{
@@ -373,7 +407,7 @@ export default async function Home() {
               },
             }}
           >
-            Create account
+            {access.primary.label}
           </Button>
           <Typography variant="body2" sx={{ opacity: 0.85, mt: 3 }}>
             You can have up to {LAUNCH_LIMITS.canvasesPerUser} canvases per

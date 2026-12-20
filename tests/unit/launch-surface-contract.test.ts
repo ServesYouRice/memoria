@@ -157,8 +157,8 @@ describe("public launch copy", () => {
     const home = source("src/app/page.tsx");
     for (const title of [
       "A large free allowance",
-      "AI on your own key, no credits",
-      "Agents suggest, you approve",
+      "AI without buying credits",
+      "You decide what agents change",
       "Keeps working offline",
       "Runs on your own server",
     ])
