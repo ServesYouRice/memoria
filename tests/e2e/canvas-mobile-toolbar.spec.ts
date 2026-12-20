@@ -159,21 +159,24 @@ for (const colorScheme of ["light", "dark"] as const) {
         false,
       );
 
-      // A click on the last tool reaches it: Draw is inline or under More.
+      // A click on the last tool reaches it: Draw is inline or under More. Right
+      // after a resize the bar may still switch between the two, so look again
+      // when the button that was there is gone.
       const draw = bar.getByRole("button", { name: "Draw" });
-      if (await draw.count()) {
-        await draw.click();
-        await expect(draw).toHaveAttribute("aria-pressed", "true");
-      } else {
-        await bar.getByRole("button", { name: "More tools" }).click();
-        await page
-          .getByRole("menu", { name: "More tools" })
-          .getByRole("menuitem", { name: "Draw" })
-          .click();
-        await expect(
-          bar.getByRole("button", { name: "More tools" }),
-        ).toHaveAttribute("aria-pressed", "true");
-      }
+      const more = bar.getByRole("button", { name: "More tools" });
+      await expect(async () => {
+        if (await draw.count()) {
+          await draw.click({ timeout: 2_000 });
+          await expect(draw).toHaveAttribute("aria-pressed", "true");
+        } else {
+          await more.click({ timeout: 2_000 });
+          await page
+            .getByRole("menu", { name: "More tools" })
+            .getByRole("menuitem", { name: "Draw" })
+            .click({ timeout: 2_000 });
+          await expect(more).toHaveAttribute("aria-pressed", "true");
+        }
+      }).toPass({ timeout: 20_000 });
       await bar.getByRole("button", { name: "Select" }).click();
       await expect(bar.getByRole("button", { name: "Select" })).toHaveAttribute(
         "aria-pressed",
