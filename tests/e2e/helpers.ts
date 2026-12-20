@@ -24,16 +24,19 @@ interface CapturedMessage {
  * type into or click them early, and the input or click is then lost.
  */
 export async function hydrated(locator: Locator) {
+  // While a page streams in, React can keep the server's copy hidden beside the
+  // one on screen for a moment; only the one on screen counts.
+  const shown = locator.filter({ visible: true });
   await expect
     .poll(
       () =>
-        locator.evaluate((element) =>
+        shown.evaluate((element) =>
           Object.keys(element).some((key) => key.startsWith("__reactProps$")),
         ),
       { timeout: 15_000 },
     )
     .toBe(true);
-  return locator;
+  return shown;
 }
 
 export function uniqueEmail(prefix: string) {
