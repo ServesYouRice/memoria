@@ -1,7 +1,10 @@
 import { RESOURCE_BUDGETS } from "@/lib/policy/resource-budgets";
 
 export const ACCOUNT_EXPORT_FORMAT_VERSION = 2;
-export const ACCOUNT_EXPORT_PAGE_SIZE = 100;
+export const ACCOUNT_EXPORT_PAGE_SIZE =
+  RESOURCE_BUDGETS.accountExport.databasePageSize;
+export const ACCOUNT_EXPORT_SNAPSHOT_CHARS =
+  RESOURCE_BUDGETS.accountExport.snapshotChunkChars;
 export const ACCOUNT_EXPORT_TIMEOUT_DEFAULT_MS = 10 * 60 * 1_000;
 export const ACCOUNT_EXPORT_RETENTION_MS =
   RESOURCE_BUDGETS.accountExport.retentionMs;
@@ -14,6 +17,9 @@ export const ACCOUNT_EXPORT_SCOPES = [
   "savedPageCaptures",
   "videoTranscriptsAndNotes",
   "ownedCanvasVersions",
+  "ownedItemPlacements",
+  "ownedItemConnections",
+  "personalItemReminders",
   "ownedCanvasShares",
   "authoredOrOwnedCanvasComments",
   "accountActivities",
@@ -27,6 +33,8 @@ export const ACCOUNT_EXPORT_EXCLUSIONS = [
   "verification and invitation secrets",
   "model and integration credentials",
   "operational logs and derived thumbnails",
+  "placements and connections involving another account's items or canvases",
+  "other people's private reminders",
 ] as const;
 
 function positiveInteger(value: string | undefined, fallback: number): number {

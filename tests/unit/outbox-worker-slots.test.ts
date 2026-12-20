@@ -100,6 +100,69 @@ describe("outbox worker state-write failures", () => {
 });
 
 describe("outbox worker slots", () => {
+  it("starts password reset mail during blocked exports and enrichment without starving older work", async () => {
+    const controller = new AbortController();
+    let release!: () => void;
+    const blocked = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const queue = [
+      { ...job("export-1"), type: "account-export.build" },
+      { ...job("enrich-1"), type: "item.link-enrich" },
+      { ...job("export-2"), type: "account-export.build" },
+      { ...job("reset"), type: "email.password-reset" },
+    ];
+    const started: string[] = [];
+    repository.claimOutboxJobs.mockImplementation(async (_prisma, options) => {
+      const claimed = queue
+        .filter((row) => options.types.includes(row.type))
+        .slice(0, options.limit);
+      for (const row of claimed) queue.splice(queue.indexOf(row), 1);
+      return claimed;
+    });
+    const startedAt = Date.now();
+    let mailDelay = Infinity;
+    const worker = runOutboxWorker({
+      ...baseOptions,
+      signal: controller.signal,
+      concurrency: 3,
+      handlerTimeoutMs: 5_000,
+      leaseMs: 10_000,
+      handlers: Object.fromEntries(
+        [
+          "account-export.build",
+          "item.link-enrich",
+          "email.password-reset",
+        ].map((type) => [
+          type,
+          async (row: OutboxJob) => {
+            started.push(row.id);
+            if (row.type === "email.password-reset") {
+              mailDelay = Date.now() - startedAt;
+              return;
+            }
+            await blocked;
+          },
+        ]),
+      ),
+    });
+    try {
+      await vi.waitFor(() => expect(started).toContain("reset"), {
+        timeout: 1_000,
+      });
+      expect(mailDelay).toBeLessThan(1_000);
+      expect(started).toContain("export-1");
+      expect(started).toContain("enrich-1");
+      expect(started).not.toContain("export-2");
+      release();
+      await vi.waitFor(() => expect(started).toContain("export-2"));
+    } finally {
+      controller.abort();
+      release();
+      await worker;
+    }
+  });
+
   it("fills a freed slot while a slow job is still running", async () => {
     const controller = new AbortController();
     let releaseSlow!: () => void;

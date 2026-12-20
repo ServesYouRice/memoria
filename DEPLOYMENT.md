@@ -81,6 +81,15 @@ During a rollout the old and new release run side by side, and the migration
 has already run. So every migration must work with the release before it.
 `pnpm check-migrations` (part of `pnpm gate`) enforces this.
 
+Readiness checks the finished migrations bundled in the running image under
+`prisma/migrations`. Keep that directory immutable and release-specific. An
+unfinished or failed *newer* expand migration does not remove a compatible
+older image from traffic; the newer image stays unready until all its required
+migrations finish. Database and Valkey failures still remove traffic. Migration
+Job success remains a separate rollout prerequisite; readiness is not permission
+to bypass it. A release predating this readiness policy needs this fix deployed
+before relying on this behavior.
+
 - **Expand (any release):** add tables, nullable columns, columns with a
   default, indexes. The old release ignores them.
 - **Contract (a later release):** drop or rename a column or table, change a
@@ -95,7 +104,10 @@ has already run. So every migration must work with the release before it.
 
 Revert the release commit in `infra`; Flux rolls back the pods. The schema is
 not rolled back, which the expand/contract rule makes safe. A bad contract
-migration is the one case that needs a restore.
+migration may require a restore when it removed or rewrote data needed by the
+older release; an expand migration that damaged data can require one too. Do
+not roll back an incompatible image against that schema. Restore into isolation,
+verify it, and follow the recovery runbook before switching traffic.
 
 ## Restore
 

@@ -34,7 +34,7 @@ import { transcriptExcerpts } from "@/lib/video/video-items";
 import { loadItemLinks } from "@/lib/canvas/arrow-links";
 
 const logger = createLogger("ai-ask");
-const EMBEDDING_SCAN_LIMIT = 2_000;
+const EMBEDDING_PAGE_SIZE = 256;
 
 /**
  * IMP-068 — "Ask Memoria". Retrieval is scoped to boards the user owns:
@@ -210,30 +210,42 @@ export async function nearestOwnedItemIds(
   limit = ASK_RETRIEVAL_LIMIT,
   scope: AskScopeFilter = ALL,
 ): Promise<string[]> {
-  const rows = await prisma.itemEmbedding.findMany({
-    where: {
-      provider: query.provider,
-      model: query.model,
-      item: {
-        deletedAt: null,
-        canvas: { userId, isTemplate: false, deletedAt: null },
-        ...scopeWhere(scope),
+  if (limit <= 0) return [];
+  const best: Array<{ itemId: string; score: number }> = [];
+  const rank = (a: (typeof best)[number], b: (typeof best)[number]) =>
+    b.score - a.score ||
+    (a.itemId < b.itemId ? -1 : a.itemId > b.itemId ? 1 : 0);
+  let after: string | undefined;
+  for (;;) {
+    const rows = await prisma.itemEmbedding.findMany({
+      where: {
+        ...(after ? { id: { gt: after } } : {}),
+        provider: query.provider,
+        model: query.model,
+        item: {
+          deletedAt: null,
+          canvas: { userId, isTemplate: false, deletedAt: null },
+          ...scopeWhere(scope),
+        },
       },
-    },
-    select: { itemId: true, vector: true },
-    take: EMBEDDING_SCAN_LIMIT,
-  });
-  return rows
-    .map((row) => ({
-      itemId: row.itemId,
-      score: Array.isArray(row.vector)
+      select: { id: true, itemId: true, vector: true },
+      orderBy: { id: "asc" },
+      take: EMBEDDING_PAGE_SIZE,
+    });
+    for (const row of rows) {
+      const score = Array.isArray(row.vector)
         ? cosine(query.vector, row.vector as number[])
-        : 0,
-    }))
-    .filter((row) => row.score > 0)
-    .sort((a, b) => b.score - a.score)
-    .slice(0, limit)
-    .map((row) => row.itemId);
+        : 0;
+      if (score > 0) {
+        best.push({ itemId: row.itemId, score });
+        best.sort(rank);
+        if (best.length > limit) best.pop();
+      }
+    }
+    if (rows.length < EMBEDDING_PAGE_SIZE) break;
+    after = rows.at(-1)!.id;
+  }
+  return best.map((row) => row.itemId);
 }
 
 async function loadOwnedItemRows(

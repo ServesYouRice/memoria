@@ -2,6 +2,8 @@ import "../src/lib/env";
 import { shutdownTelemetry, startTelemetry } from "../src/lib/telemetry/otel";
 import { prisma } from "../src/lib/db";
 import { runOutboxWorker } from "../src/lib/outbox/worker";
+import { readOutboxQueueAges } from "../src/lib/outbox/repository";
+import { createLogger } from "../src/lib/logger";
 import { createUploadDeleteHandler } from "../src/lib/uploads/outbox-handler";
 import {
   DIRECT_UPLOAD_EXPIRE_JOB,
@@ -115,6 +117,29 @@ const controller = new AbortController();
 process.once("SIGINT", () => controller.abort());
 process.once("SIGTERM", () => controller.abort());
 
+const logger = createLogger("outbox-worker");
+let queueObservation: Promise<void> | undefined;
+const queueTimer = setInterval(() => {
+  if (queueObservation) return;
+  queueObservation = readOutboxQueueAges(prisma)
+    .then((queueAgeSeconds) => {
+      logger.info(
+        { queueAgeSeconds, memory: process.memoryUsage() },
+        "Outbox queue age by class",
+      );
+    })
+    .catch((error: unknown) =>
+      logger.warn({ error }, "Outbox queue observation failed"),
+    )
+    .finally(() => {
+      queueObservation = undefined;
+    });
+}, 30_000);
+queueTimer.unref();
+controller.signal.addEventListener("abort", () => clearInterval(queueTimer), {
+  once: true,
+});
+
 await runOutboxWorker({
   prisma,
   handlers: {
@@ -179,5 +204,7 @@ await runOutboxWorker({
   },
   concurrency: Number(process.env.OUTBOX_CONCURRENCY || 4),
 });
+clearInterval(queueTimer);
+await queueObservation;
 await prisma.$disconnect();
 await shutdownTelemetry();
