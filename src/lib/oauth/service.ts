@@ -297,11 +297,35 @@ function readConsentTicket(ticket: string, userId: string) {
   return parsed.data;
 }
 
+/**
+ * What a connected app may do on the canvases picked (IMP-164): read only;
+ * also save to the Inbox, comment and suggest; or also edit directly.
+ */
+export type ConsentAccess = "read" | "contribute" | "edit";
+
+function consentRungs(access: ConsentAccess): number[] {
+  switch (access) {
+    case "read":
+      return [AGENT_CAPABILITY_RUNGS.READ];
+    case "contribute":
+      return [...DEFAULT_AGENT_ENABLED_RUNGS];
+    case "edit":
+      return [
+        ...DEFAULT_AGENT_ENABLED_RUNGS,
+        AGENT_CAPABILITY_RUNGS.WRITE_SINGLE,
+        AGENT_CAPABILITY_RUNGS.WRITE_GROUP,
+      ];
+  }
+}
+
 export async function decideConsent(input: {
   ticket: string;
   userId: string;
   approve: boolean;
   canvasIds: string[];
+  /** The access level chosen on the consent screen (IMP-164). */
+  access?: ConsentAccess;
+  /** The older form's switch; used only when `access` is not sent. */
   allowDirectWrites: boolean;
 }) {
   const request = readConsentTicket(input.ticket, input.userId);
@@ -330,13 +354,9 @@ export async function decideConsent(input: {
     );
   }
 
-  const enabledRungs = input.allowDirectWrites
-    ? [
-        ...DEFAULT_AGENT_ENABLED_RUNGS,
-        AGENT_CAPABILITY_RUNGS.WRITE_SINGLE,
-        AGENT_CAPABILITY_RUNGS.WRITE_GROUP,
-      ]
-    : [...DEFAULT_AGENT_ENABLED_RUNGS];
+  const enabledRungs = consentRungs(
+    input.access ?? (input.allowDirectWrites ? "edit" : "contribute"),
+  );
   const code = generateAuthorizationCode();
 
   await prisma.$transaction(async (tx) => {
