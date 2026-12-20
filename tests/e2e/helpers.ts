@@ -120,6 +120,8 @@ export async function registerAndVerify(
   );
   const verificationUrl = new URL(capturedLink(message, "/auth/verify-email"));
   await page.goto(`${verificationUrl.pathname}${verificationUrl.search}`);
+  // Opening the link spends nothing; the person confirms (IMP-168).
+  await page.getByRole("button", { name: "Verify my email" }).click();
   await expect(page).toHaveURL(/\/auth\/login\?verified=1/, {
     timeout: 15_000,
   });
