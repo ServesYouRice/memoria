@@ -10,6 +10,10 @@ import { createCanvasItemWrite } from "@/lib/agents/service-core";
 import { ItemType } from "@/types/canvas";
 import { parseCanvasItemContent } from "@/lib/validation/canvas-item";
 import { ForbiddenError, NotFoundError } from "@/lib/errors";
+import {
+  findInbox,
+  privateInboxForCapture,
+} from "@/lib/services/inbox-destination";
 
 const integrationIngestSchema = z.object({
   type: z.enum(["note", "bookmark"]),
@@ -34,35 +38,23 @@ export const POST = withApiHandler(async (request: NextRequest) => {
   const body = await request.json();
   const data = integrationIngestSchema.parse(body);
 
-  const targetCanvas = data.canvasId
-    ? await prisma.canvas.findFirst({
-        where: {
-          id: data.canvasId,
-          userId: context.userId,
-          deletedAt: null,
-        },
-      })
-    : await prisma.canvas.findFirst({
-        where: {
-          userId: context.userId,
-          name: "Inbox",
-          deletedAt: null,
-          ...(context.agentProfile.allowedCanvasIds.length > 0
-            ? {
-                id: {
-                  in: context.agentProfile.allowedCanvasIds,
-                },
-              }
-            : {}),
-        },
-        orderBy: { createdAt: "asc" },
-      });
+  // Integrations save only to the person's recorded Inbox (IMP-162). Without
+  // an explicit canvas it must be private; naming it is a deliberate choice.
+  const inbox = data.canvasId
+    ? await findInbox(prisma, context.userId)
+    : await privateInboxForCapture(prisma, context.userId);
+  const targetCanvas =
+    inbox &&
+    (context.agentProfile.allowedCanvasIds.length === 0 ||
+      context.agentProfile.allowedCanvasIds.includes(inbox.id))
+      ? inbox
+      : null;
 
   if (!targetCanvas) {
     throw new NotFoundError("Inbox canvas not found for this integration.");
   }
 
-  if (targetCanvas.name !== "Inbox") {
+  if (data.canvasId && data.canvasId !== targetCanvas.id) {
     throw new ForbiddenError(
       "Integration ingest is limited to the Inbox canvas.",
     );

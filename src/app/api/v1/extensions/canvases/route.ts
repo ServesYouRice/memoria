@@ -8,7 +8,7 @@ import {
 } from "@/lib/api/api-key-auth";
 import { Problems, unauthorizedError } from "@/lib/errors";
 import { LAUNCH_LIMITS } from "@/lib/policy/launch-limits";
-import { INBOX_CANVAS_NAME } from "@/lib/agents/inbox";
+import { findInbox } from "@/lib/services/inbox-destination";
 
 /**
  * The canvases a browser button can save to (IMP-093): the key owner's own
@@ -37,9 +37,11 @@ export const GET = withApiHandler(async (request: NextRequest) => {
     orderBy: { updatedAt: "desc" },
     take: LAUNCH_LIMITS.canvasesPerUser,
   });
+  // The recorded Inbox first (IMP-162), whatever it is called now.
+  const inboxId = (await findInbox(prisma, authResult.user.id))?.id;
   const inboxFirst = [
-    ...canvases.filter((canvas) => canvas.name === INBOX_CANVAS_NAME),
-    ...canvases.filter((canvas) => canvas.name !== INBOX_CANVAS_NAME),
+    ...canvases.filter((canvas) => canvas.id === inboxId),
+    ...canvases.filter((canvas) => canvas.id !== inboxId),
   ];
   return NextResponse.json(
     { canvases: inboxFirst.map(({ id, name }) => ({ id, name })) },
