@@ -9,6 +9,7 @@ import { assertCanvasVersionCapacity } from "@/lib/policy/capacity";
 import { lockCanvasForMutation } from "@/lib/canvas/mutation-lock";
 import { captureCanvasSnapshot } from "@/lib/versions/snapshot";
 import { versionSummarySelect } from "@/lib/versions/summary";
+import { readSnapshotCoverage } from "@/lib/versions/coverage";
 
 interface RouteContext {
   params: Promise<{ canvasId: string }>;
@@ -71,7 +72,7 @@ export async function GET(request: NextRequest, { params }: RouteContext) {
     // gated separately (restore route).
     await requireCanvasAccess(canvasId, userId, email, "VIEW");
     const where = { canvasId, ...(kind ? { kind } : {}) };
-    const [versions, total] = await Promise.all([
+    const [versions, total, coverage] = await Promise.all([
       prisma.canvasVersion.findMany({
         where,
         orderBy: [{ createdAt: "desc" }, { id: "desc" }],
@@ -80,6 +81,8 @@ export async function GET(request: NextRequest, { params }: RouteContext) {
         select: versionSummarySelect,
       }),
       prisma.canvasVersion.count({ where }),
+      // Whether history is keeping up with the canvas (IMP-172).
+      readSnapshotCoverage(prisma, canvasId),
     ]);
     return NextResponse.json({
       versions,
@@ -89,6 +92,7 @@ export async function GET(request: NextRequest, { params }: RouteContext) {
         offset,
         hasMore: offset + versions.length < total,
       },
+      coverage,
     });
   } catch (error) {
     return errorResponse(error, request.url);

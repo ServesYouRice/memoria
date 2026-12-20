@@ -75,8 +75,17 @@ export interface CanvasVersion {
   snapshot?: CanvasVersionSnapshot | null;
 }
 
+/** Whether version history keeps up with the canvas (IMP-172). */
+export interface SnapshotCoverage {
+  lastCapturedAt: string | null;
+  estimatedBytes: number;
+  limitBytes: number;
+  tooLarge: boolean;
+}
+
 interface VersionsResponse {
   versions: CanvasVersion[];
+  coverage?: SnapshotCoverage;
   pagination?: {
     total: number;
     limit: number;

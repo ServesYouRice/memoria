@@ -60,6 +60,10 @@ function versionTitle(version: CanvasVersion) {
   return version.kind === "AUTO" ? "Automatic snapshot" : version.name;
 }
 
+function megabytes(bytes: number) {
+  return Math.max(1, Math.round(bytes / (1024 * 1024)));
+}
+
 function versionDetail(version: CanvasVersion) {
   const createdAt = new Date(version.createdAt);
   const when = `${format(createdAt, "MMM d, yyyy, h:mm a")} (${formatDistanceToNow(
@@ -103,6 +107,7 @@ export function VersionHistoryDialog({
   const queryClient = useQueryClient();
 
   const versions = data?.pages.flatMap((page) => page.versions) ?? [];
+  const coverage = data?.pages[0]?.coverage;
   const activeId =
     selectedId && versions.some((version) => version.id === selectedId)
       ? selectedId
@@ -181,6 +186,17 @@ export function VersionHistoryDialog({
             <ToggleButton value="MANUAL">Saved</ToggleButton>
             <ToggleButton value="AUTO">Automatic</ToggleButton>
           </ToggleButtonGroup>
+
+          {coverage?.tooLarge && (
+            <Alert severity="warning" sx={{ mb: 2 }}>
+              {/* History stopped, apart from edits being saved (IMP-172). */}
+              New versions are not being saved: this canvas is about{" "}
+              {megabytes(coverage.estimatedBytes)} MB, over the{" "}
+              {megabytes(coverage.limitBytes)} MB a version can hold. Your edits
+              are still saved, and earlier versions stay here. Remove or move
+              large items to resume.
+            </Alert>
+          )}
 
           {actionError && (
             <Alert severity="error" sx={{ mb: 2 }}>

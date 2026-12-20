@@ -863,3 +863,78 @@ describe("restore keeps saved versions and the state it replaces (IMP-160)", () 
     ).toBe(400);
   });
 });
+
+describe("snapshot coverage on large canvases (IMP-172)", () => {
+  it("says when a canvas is too large for history, keeps earlier versions, and recovers", async () => {
+    const owner = await makeUser("owner");
+    authState.userId = owner.id;
+    authState.email = owner.email;
+    const canvas = await makeCanvas(owner.id, { items: 1 });
+    const start = new Date(Date.now() - 10 * AUTO_SNAPSHOT_INTERVAL_MS);
+    expect(
+      await snapshotCanvasIfChanged(prisma, canvas.id, { now: start }),
+    ).toBe("created");
+
+    // Valid text items, well below the item cap, over the byte limit.
+    const text = "x".repeat(40_000);
+    const count = Math.ceil(LAUNCH_LIMITS.versionSnapshotBytes / 40_000) + 20;
+    expect(count).toBeLessThan(LAUNCH_LIMITS.itemsPerCanvas);
+    await prisma.canvasItem.createMany({
+      data: Array.from({ length: count }, (_, index) => ({
+        canvasId: canvas.id,
+        type: "TEXT" as const,
+        positionX: index,
+        positionY: 100,
+        width: 100,
+        height: 40,
+        content: { text },
+        createdById: owner.id,
+      })),
+    });
+    const later = new Date(start.getTime() + 2 * AUTO_SNAPSHOT_INTERVAL_MS);
+    await expect(
+      snapshotCanvasIfChanged(prisma, canvas.id, { now: later }),
+    ).rejects.toMatchObject({
+      detail: "Canvas snapshot exceeds the supported byte limit",
+    });
+
+    const list = async () => {
+      const response = await listVersions(
+        request(`http://localhost/api/v1/canvases/${canvas.id}/versions`),
+        { params: Promise.resolve({ canvasId: canvas.id }) },
+      );
+      expect(response.status).toBe(200);
+      return response.json();
+    };
+    const blocked = await list();
+    expect(blocked.versions).toHaveLength(1);
+    expect(blocked.coverage).toMatchObject({
+      tooLarge: true,
+      limitBytes: LAUNCH_LIMITS.versionSnapshotBytes,
+      lastCapturedAt: start.toISOString(),
+    });
+    expect(blocked.coverage.estimatedBytes).toBeGreaterThan(
+      LAUNCH_LIMITS.versionSnapshotBytes,
+    );
+
+    // Shrinking the canvas lets history resume.
+    const extra = await prisma.canvasItem.findMany({
+      where: { canvasId: canvas.id, type: "TEXT" },
+      take: 60,
+      select: { id: true },
+    });
+    await prisma.canvasItem.updateMany({
+      where: { id: { in: extra.map((entry) => entry.id) } },
+      data: { deletedAt: new Date(), version: { increment: 1 } },
+    });
+    const resumed = new Date(later.getTime() + 2 * AUTO_SNAPSHOT_INTERVAL_MS);
+    expect(
+      await snapshotCanvasIfChanged(prisma, canvas.id, { now: resumed }),
+    ).toBe("created");
+    const recovered = await list();
+    expect(recovered.coverage).toMatchObject({
+      tooLarge: false,
+      lastCapturedAt: resumed.toISOString(),
+    });
+  });
+});

@@ -246,6 +246,34 @@ describe("VersionHistoryDialog", () => {
     finish();
   });
 
+  it("says when the canvas is too large for new versions (IMP-172)", () => {
+    hooks.useCanvasVersionHistory.mockReturnValue({
+      data: {
+        pages: [
+          {
+            versions,
+            pagination: { hasMore: false },
+            coverage: {
+              lastCapturedAt: null,
+              estimatedBytes: 10 * 1024 * 1024,
+              limitBytes: 8 * 1024 * 1024,
+              tooLarge: true,
+            },
+          },
+        ],
+      },
+      isLoading: false,
+      error: null,
+      hasNextPage: false,
+      isFetchingNextPage: false,
+      fetchNextPage: vi.fn(),
+    });
+    renderDialog(true);
+    expect(
+      screen.getByText(/New versions are not being saved/).textContent,
+    ).toContain("about 10 MB, over the 8 MB");
+  });
+
   it("offers viewers the preview but no restore or save", () => {
     renderDialog(false);
     expect(screen.getByRole("img", { name: /Read-only preview/ })).toBeTruthy();
