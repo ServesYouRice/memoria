@@ -88,4 +88,18 @@ describe("browser Sentry address at runtime (IMP-151)", () => {
       environment: "production",
     });
   });
+
+  it("renders the replay choice only when the deployment turned it on (IMP-179)", async () => {
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("SENTRY_BROWSER_DSN", DSN);
+    vi.stubEnv("SENTRY_BROWSER_REPLAY", "");
+    expect(await renderLayout()).not.toContain("memoria-sentry-replay");
+    vi.stubEnv("SENTRY_BROWSER_REPLAY", "true");
+    const html = await renderLayout();
+    expect(html).toContain(
+      '<meta name="memoria-sentry-replay" content="true"/>',
+    );
+    const doc = new DOMParser().parseFromString(html, "text/html");
+    expect(readBrowserSentryConfig(doc)).toMatchObject({ replay: true });
+  });
 });

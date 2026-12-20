@@ -133,6 +133,8 @@ const envSchema = z
     // IMP-151: the browser reads these at request time (root layout), so one
     // image serves every environment. Browser Sentry stays off unless set.
     SENTRY_BROWSER_DSN: optionalUrl,
+    // IMP-179: browser session replay is its own choice, off unless "true".
+    SENTRY_BROWSER_REPLAY: z.enum(["true", "false"]).optional(),
     SENTRY_ENVIRONMENT: optionalString,
     SENTRY_RELEASE: optionalString,
     // IMP-151: OTLP/HTTP traces and metrics; off unless an endpoint is set.
