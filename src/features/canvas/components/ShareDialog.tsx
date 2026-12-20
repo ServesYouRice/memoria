@@ -36,10 +36,12 @@ import {
   alpha,
 } from "@mui/material";
 import { Check, Close, ContentCopy, Delete } from "@mui/icons-material";
+import { QueryClientContext } from "@tanstack/react-query";
 import { motion } from "@/lib/theme";
 import { ApiError, apiFetch } from "@/lib/api/fetch-client";
 import { confirmDialog } from "@/stores/confirmStore";
 import { EmbedManager } from "./EmbedManager";
+import { canvasKeys } from "@/lib/hooks/use-canvases";
 
 export interface ShareDialogProps {
   open: boolean;
@@ -69,6 +71,32 @@ const SHARE_ROLE_LABELS: Record<Share["role"], string> = {
   EDIT: "Editor",
 };
 
+/** IMP-169: what an invited person can do, history included (see Help). */
+export const SHARE_ROLE_HINTS: Record<Share["role"], string> = {
+  VIEW: "Can open the canvas and see its earlier versions.",
+  COMMENT: "Can open the canvas, see its earlier versions and add comments.",
+  EDIT: "Can change items, and save or restore earlier versions.",
+};
+
+/** IMP-169: one line on who can open the canvas right now. */
+export function describeCanvasAccess(
+  people: number,
+  invited: number,
+  isPublic: boolean,
+): string {
+  const parts = [
+    people === 0
+      ? "Only you"
+      : `You and ${people} ${people === 1 ? "person" : "people"}`,
+  ];
+  if (isPublic) parts.push("anyone with the link");
+  let text = parts.join(", plus ");
+  if (invited > 0) {
+    text += `. ${invited} ${invited === 1 ? "invitation" : "invitations"} not yet accepted`;
+  }
+  return `${text}.`;
+}
+
 function formatShareError(error: unknown, fallback: string) {
   if (error instanceof ApiError) {
     const retry = error.retryAfterSeconds
@@ -87,6 +115,11 @@ export function ShareDialog({
   canvasName,
 }: ShareDialogProps) {
   const theme = useTheme();
+  // The dashboard cards show who can see a canvas; refresh them on changes.
+  const queryClient = React.useContext(QueryClientContext);
+  const refreshCanvasList = useCallback(() => {
+    void queryClient?.invalidateQueries({ queryKey: canvasKeys.all });
+  }, [queryClient]);
   const fullScreen = useMediaQuery(theme.breakpoints.down("sm"));
   const shareInFlightRef = useRef(false);
   const [error, setError] = useState<string | null>(null);
@@ -215,6 +248,7 @@ export function ShareDialog({
         setShareUrl(data.shareUrl);
         setSuccess("Public link generated!");
       }
+      refreshCanvasList();
     } catch (err) {
       setError(formatShareError(err, "Failed to update sharing settings"));
     } finally {
@@ -305,6 +339,7 @@ export function ShareDialog({
       );
       setEmail("");
       loadShares();
+      refreshCanvasList();
     } catch (err) {
       setError(formatShareError(err, "Failed to share canvas"));
     } finally {
@@ -330,6 +365,7 @@ export function ShareDialog({
 
       setSuccess(`Access revoked for ${shareEmail}`);
       loadShares();
+      refreshCanvasList();
     } catch (err) {
       setError(formatShareError(err, "Failed to revoke share"));
     } finally {
@@ -362,6 +398,7 @@ export function ShareDialog({
     } finally {
       setRevokingShareId(null);
       loadShares();
+      refreshCanvasList();
     }
   };
 
@@ -442,119 +479,21 @@ export function ShareDialog({
             </Alert>
           )}
 
-          {/* Public Link Section */}
-          <Paper
-            variant="outlined"
-            sx={{
-              p: 2,
-              borderRadius: 3,
-              bgcolor: (theme) =>
-                isPublic
-                  ? alpha(theme.palette.primary.main, 0.04)
-                  : "action.hover",
-              borderColor: isPublic ? "primary.main" : "divider",
-              transition: `border-color 180ms ${motion.easeOut}, background-color 180ms ${motion.easeOut}`,
-            }}
-          >
-            <FormControlLabel
-              control={
-                <Switch
-                  checked={isPublic}
-                  onChange={() => void handleTogglePublic()}
-                  disabled={
-                    generatingLink || rotatingLink || publicStatusLoading
-                  }
-                />
-              }
-              label={
-                <Typography variant="subtitle2" sx={{ fontWeight: 600 }}>
-                  Anyone with the link can view
-                </Typography>
-              }
-            />
-            <Typography
-              variant="caption"
-              sx={{
-                color: "text.secondary",
-                display: "block",
-                ml: 5.5,
-              }}
-            >
-              Public links are view-only. Turning sharing off invalidates the
-              URL.
-            </Typography>
-
-            {isPublic && shareUrl && (
-              <TextField
-                value={shareUrl}
-                fullWidth
-                size="small"
-                sx={{ mt: 2, bgcolor: "background.paper", borderRadius: 2 }}
-                slotProps={{
-                  htmlInput: { "aria-label": "Public share link" },
-                  input: {
-                    readOnly: true,
-                    endAdornment: (
-                      <InputAdornment position="end">
-                        <IconButton
-                          onClick={handleCopyLink}
-                          edge="end"
-                          aria-label="Copy public link"
-                          color={
-                            copiedTarget === "public" ? "success" : "default"
-                          }
-                        >
-                          {copiedTarget === "public" ? (
-                            <Check
-                              sx={{
-                                animation: `checkPop 220ms ${motion.springSnappy}`,
-                                "@media (prefers-reduced-motion: reduce)": {
-                                  animation: "none",
-                                },
-                              }}
-                            />
-                          ) : (
-                            <ContentCopy />
-                          )}
-                        </IconButton>
-                      </InputAdornment>
-                    ),
-                  },
-                }}
-              />
-            )}
-            {isPublic && (
-              <Box
-                sx={{
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "space-between",
-                  flexWrap: "wrap",
-                  gap: 1,
-                  mt: 1.5,
-                }}
-              >
-                <Typography variant="caption" sx={{ color: "text.secondary" }}>
-                  Making a new link stops the old URL from working.
-                </Typography>
-                <Button
-                  size="small"
-                  variant="outlined"
-                  onClick={() => void handleRotateLink()}
-                  disabled={
-                    rotatingLink || generatingLink || publicStatusLoading
-                  }
-                >
-                  {rotatingLink ? "Making a new link…" : "Make a new link"}
-                </Button>
-              </Box>
-            )}
-          </Paper>
-
           {/* Share with Specific People */}
           <Box>
-            <Typography variant="subtitle2" gutterBottom>
-              Share with specific people
+            <Typography variant="subtitle2" component="h3" gutterBottom>
+              People
+            </Typography>
+            <Typography
+              variant="body2"
+              role="status"
+              sx={{ color: "text.secondary", mb: 1.5 }}
+            >
+              {describeCanvasAccess(
+                shares.length,
+                invitations.length,
+                isPublic,
+              )}
             </Typography>
             <Box
               sx={{
@@ -587,7 +526,10 @@ export function ShareDialog({
                     setRole(e.target.value as "VIEW" | "COMMENT" | "EDIT")
                   }
                   disabled={sharingWithUser}
-                  inputProps={{ "aria-label": "Canvas access role" }}
+                  inputProps={{
+                    "aria-label": "Canvas access role",
+                    "aria-describedby": "share-role-hint",
+                  }}
                 >
                   <MenuItem value="VIEW">View</MenuItem>
                   <MenuItem value="COMMENT">Comment</MenuItem>
@@ -603,6 +545,13 @@ export function ShareDialog({
                 {sharingWithUser ? <CircularProgress size={20} /> : "Share"}
               </Button>
             </Box>
+            <Typography
+              id="share-role-hint"
+              variant="caption"
+              sx={{ display: "block", color: "text.secondary", mt: -1, mb: 2 }}
+            >
+              {SHARE_ROLE_HINTS[role]}
+            </Typography>
 
             {/* List of shared users */}
             {shares.length > 0 && (
@@ -738,6 +687,123 @@ export function ShareDialog({
                 </List>
               </>
             )}
+          </Box>
+
+          {/* Public Link Section */}
+          <Box>
+            <Typography variant="subtitle2" component="h3" gutterBottom>
+              Public link
+            </Typography>
+            <Paper
+              variant="outlined"
+              sx={{
+                p: 2,
+                borderRadius: 3,
+                bgcolor: (theme) =>
+                  isPublic
+                    ? alpha(theme.palette.primary.main, 0.04)
+                    : "action.hover",
+                borderColor: isPublic ? "primary.main" : "divider",
+                transition: `border-color 180ms ${motion.easeOut}, background-color 180ms ${motion.easeOut}`,
+              }}
+            >
+              <FormControlLabel
+                control={
+                  <Switch
+                    checked={isPublic}
+                    onChange={() => void handleTogglePublic()}
+                    disabled={
+                      generatingLink || rotatingLink || publicStatusLoading
+                    }
+                  />
+                }
+                label={
+                  <Typography variant="subtitle2" sx={{ fontWeight: 600 }}>
+                    Anyone with the link can view
+                  </Typography>
+                }
+              />
+              <Typography
+                variant="caption"
+                sx={{
+                  color: "text.secondary",
+                  display: "block",
+                  ml: 5.5,
+                }}
+              >
+                Public links are view-only. Turning sharing off invalidates the
+                URL.
+              </Typography>
+
+              {isPublic && shareUrl && (
+                <TextField
+                  value={shareUrl}
+                  fullWidth
+                  size="small"
+                  sx={{ mt: 2, bgcolor: "background.paper", borderRadius: 2 }}
+                  slotProps={{
+                    htmlInput: { "aria-label": "Public share link" },
+                    input: {
+                      readOnly: true,
+                      endAdornment: (
+                        <InputAdornment position="end">
+                          <IconButton
+                            onClick={handleCopyLink}
+                            edge="end"
+                            aria-label="Copy public link"
+                            color={
+                              copiedTarget === "public" ? "success" : "default"
+                            }
+                          >
+                            {copiedTarget === "public" ? (
+                              <Check
+                                sx={{
+                                  animation: `checkPop 220ms ${motion.springSnappy}`,
+                                  "@media (prefers-reduced-motion: reduce)": {
+                                    animation: "none",
+                                  },
+                                }}
+                              />
+                            ) : (
+                              <ContentCopy />
+                            )}
+                          </IconButton>
+                        </InputAdornment>
+                      ),
+                    },
+                  }}
+                />
+              )}
+              {isPublic && (
+                <Box
+                  sx={{
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    flexWrap: "wrap",
+                    gap: 1,
+                    mt: 1.5,
+                  }}
+                >
+                  <Typography
+                    variant="caption"
+                    sx={{ color: "text.secondary" }}
+                  >
+                    Making a new link stops the old URL from working.
+                  </Typography>
+                  <Button
+                    size="small"
+                    variant="outlined"
+                    onClick={() => void handleRotateLink()}
+                    disabled={
+                      rotatingLink || generatingLink || publicStatusLoading
+                    }
+                  >
+                    {rotatingLink ? "Making a new link…" : "Make a new link"}
+                  </Button>
+                </Box>
+              )}
+            </Paper>
           </Box>
 
           {/* Signed read-only embeds for other sites */}

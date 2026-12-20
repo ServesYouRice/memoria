@@ -61,6 +61,8 @@ export interface CanvasCardProps {
   isPublic?: boolean;
   /** Subtle metadata chip when the canvas is shared with collaborators. */
   isShared?: boolean;
+  /** IMP-169: invitations are out but nobody has accepted one yet. */
+  isInvited?: boolean;
   /** Optional item count metadata chip when provided by the caller. */
   itemCount?: number;
 }
@@ -79,6 +81,7 @@ export function CanvasCard({
   variant = "grid",
   isPublic = false,
   isShared = false,
+  isInvited = false,
   itemCount,
 }: CanvasCardProps) {
   const [imageError, setImageError] = useState(false);
@@ -86,7 +89,7 @@ export function CanvasCard({
   const showPreview = Boolean(thumbnail) && !imageError;
   const isList = variant === "list";
   const hasMetadataChips =
-    isPublic || isShared || typeof itemCount === "number";
+    isPublic || isShared || isInvited || typeof itemCount === "number";
 
   const metadataChips = hasMetadataChips ? (
     <Box
@@ -130,6 +133,20 @@ export function CanvasCard({
           variant="outlined"
           icon={<SharedIcon sx={{ fontSize: "13px !important" }} />}
           label="Shared"
+          sx={{
+            height: 20,
+            fontSize: "0.7rem",
+            color: "text.secondary",
+            borderColor: "divider",
+          }}
+        />
+      )}
+      {isInvited && (
+        <Chip
+          size="small"
+          variant="outlined"
+          icon={<SharedIcon sx={{ fontSize: "13px !important" }} />}
+          label="Invited"
           sx={{
             height: 20,
             fontSize: "0.7rem",

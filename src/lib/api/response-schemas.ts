@@ -72,6 +72,17 @@ export const canvasListResponseSchema = z
           isPublic: z.boolean(),
           createdAt: z.union([z.date(), z.string()]),
           updatedAt: z.union([z.date(), z.string()]),
+          /**
+           * IMP-169: people with access, and invitations not yet answered.
+           * Optional so a list from the previous release still parses.
+           */
+          access: z
+            .object({
+              people: z.number().int().nonnegative(),
+              invited: z.number().int().nonnegative(),
+            })
+            .strict()
+            .optional(),
         })
         .strict(),
     ),

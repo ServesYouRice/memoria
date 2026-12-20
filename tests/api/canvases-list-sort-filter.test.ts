@@ -127,6 +127,7 @@ beforeEach(() => {
           thumbnailKey: null,
           thumbnailRevision: BigInt(0),
           isPublic: false,
+          _count: { shares: 0, shareInvitations: 0 },
         })),
   );
 });

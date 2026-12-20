@@ -60,6 +60,7 @@ export const GET = withApiHandler(async (request: NextRequest) => {
   const total = await prisma.canvas.count({ where });
 
   // Fetch canvases with pagination
+  const now = new Date();
   const canvases = await prisma.canvas.findMany({
     where,
     orderBy: listOrderBy[sort],
@@ -78,13 +79,27 @@ export const GET = withApiHandler(async (request: NextRequest) => {
       isPublic: true,
       createdAt: true,
       updatedAt: true,
+      // IMP-169: counts only, so the card can say who can see the canvas
+      // without the list exposing collaborators.
+      _count: {
+        select: {
+          shares: true,
+          shareInvitations: {
+            where: { respondedAt: null, expiresAt: { gt: now } },
+          },
+        },
+      },
     },
   });
 
   return validatedJson(canvasListResponseSchema, {
-    canvases: canvases.map((canvas) => ({
+    canvases: canvases.map(({ _count, ...canvas }) => ({
       ...canvas,
       thumbnailRevision: canvas.thumbnailRevision.toString(),
+      access: {
+        people: _count.shares,
+        invited: _count.shareInvitations,
+      },
     })),
     pagination: {
       total,

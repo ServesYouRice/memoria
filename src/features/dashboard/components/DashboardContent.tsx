@@ -489,7 +489,10 @@ export function DashboardContent({ userName }: { userName?: string | null }) {
       index={index}
       variant={viewMode}
       isPublic={Boolean(canvas.isPublic)}
-      isShared={Boolean(canvas.shares && canvas.shares.length > 0)}
+      isShared={(canvas.access?.people ?? 0) > 0}
+      isInvited={
+        (canvas.access?.people ?? 0) === 0 && (canvas.access?.invited ?? 0) > 0
+      }
       selected={selectedCanvasIds.has(canvas.id)}
       meta={`Updated ${formatDistanceToNow(new Date(canvas.updatedAt), { addSuffix: true })}`}
       href={selectionMode ? undefined : `/canvas/${canvas.id}`}

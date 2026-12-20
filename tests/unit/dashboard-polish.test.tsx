@@ -28,9 +28,8 @@ const state = vi.hoisted(() => ({
       name: "Lisbon weekend",
       workspaceId: "w-home",
       isPublic: true,
-      shares: [
-        { id: "s1", role: "EDIT", createdAt: "2026-11-01T00:00:00.000Z" },
-      ],
+      // The list response carries counts only (IMP-169).
+      access: { people: 1, invited: 0 },
       updatedAt: "2026-11-01T00:00:00.000Z",
       thumbnailKey: null,
     },
@@ -39,7 +38,7 @@ const state = vi.hoisted(() => ({
       name: "Project roadmap",
       workspaceId: "w-work",
       isPublic: false,
-      shares: [],
+      access: { people: 0, invited: 0 },
       updatedAt: "2026-11-02T00:00:00.000Z",
       thumbnailKey: null,
     },

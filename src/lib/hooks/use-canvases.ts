@@ -30,11 +30,8 @@ export interface Canvas {
   isPublic?: boolean;
   createdAt: string;
   updatedAt: string;
-  shares?: Array<{
-    id: string;
-    role: "VIEW" | "COMMENT" | "EDIT";
-    createdAt: string;
-  }>;
+  /** IMP-169: people with access and open invitations, as counts. */
+  access?: { people: number; invited: number };
   accessLevel?: "OWNER" | "EDIT" | "COMMENT" | "VIEW";
 }
 
