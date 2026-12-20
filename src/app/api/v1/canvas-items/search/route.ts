@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { Prisma } from "@/generated/prisma/client";
 import { z } from "zod";
 import { prisma } from "@/lib/db";
+import { visibleItemTypeSql } from "@/lib/polls/availability";
 import { requireAuth, requireCanvasAccess } from "@/lib/api/auth";
 import { withApiHandler } from "@/lib/api/route-handler";
 import { LAUNCH_LIMITS } from "@/lib/policy/launch-limits";
@@ -24,7 +25,7 @@ export const GET = withApiHandler(async (request: Request) => {
     SELECT "id" FROM "CanvasItem"
     WHERE "canvasId" = ${canvasId}
       AND "deletedAt" IS NULL
-      AND "type" <> 'POLL'::"ItemType"
+      ${visibleItemTypeSql()}
       AND ("content"::text ILIKE ${pattern} ESCAPE '\\'
         OR array_to_string("tags", ' ') ILIKE ${pattern} ESCAPE '\\'
         -- A PDF card also matches words inside its file (IMP-113).
