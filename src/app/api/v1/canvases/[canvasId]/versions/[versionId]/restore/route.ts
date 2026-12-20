@@ -61,7 +61,15 @@ const restoreBodySchema = z
 
 async function readRestoreBody(request: NextRequest) {
   const text = await request.text();
-  return restoreBodySchema.parse(text.trim() ? JSON.parse(text) : {});
+  let body: unknown = {};
+  if (text.trim()) {
+    try {
+      body = JSON.parse(text);
+    } catch {
+      throw new ValidationError("Send the restore options as JSON.");
+    }
+  }
+  return restoreBodySchema.parse(body);
 }
 
 function cannotKeepCurrent(detail: string): never {

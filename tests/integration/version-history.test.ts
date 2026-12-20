@@ -861,6 +861,19 @@ describe("restore keeps saved versions and the state it replaces (IMP-160)", () 
     expect(
       (await restore(canvas.id, saved[0].id, { keepCurrent: "yes" })).status,
     ).toBe(400);
+    const malformed = await restoreVersion(
+      new NextRequest(
+        `http://localhost/api/v1/canvases/${canvas.id}/versions/${saved[0].id}/restore`,
+        { method: "POST", body: "{not json" },
+      ),
+      {
+        params: Promise.resolve({
+          canvasId: canvas.id,
+          versionId: saved[0].id,
+        }),
+      },
+    );
+    expect(malformed.status).toBe(400);
   });
 });
 
