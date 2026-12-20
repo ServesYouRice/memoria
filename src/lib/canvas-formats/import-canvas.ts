@@ -24,6 +24,11 @@ import type { CanvasItem } from "@/types/canvas";
 import { looksLikeExcalidraw, planExcalidraw } from "./excalidraw";
 import { looksLikeJsonCanvas, planJsonCanvas } from "./json-canvas";
 import {
+  UnsupportedMemoriaVersionError,
+  looksLikeMemoriaExport,
+  planMemoriaExport,
+} from "./memoria";
+import {
   bump,
   type CanvasFileFormat,
   type ImportPlan,
@@ -49,8 +54,10 @@ export function detectCanvasFormat(
   if (lower.endsWith(".canvas")) return "json-canvas";
   if (looksLikeExcalidraw(value)) return "excalidraw";
   if (looksLikeJsonCanvas(value)) return "json-canvas";
+  // A Memoria JSON backup (IMP-159).
+  if (looksLikeMemoriaExport(value)) return "memoria";
   throw new ValidationError(
-    "This is not a .canvas or .excalidraw file Memoria can read.",
+    "This is not a .canvas or .excalidraw file, or a Memoria backup, that Memoria can read.",
   );
 }
 
@@ -66,13 +73,24 @@ export function planCanvasFile(text: string, fileName: string) {
     return {
       format,
       plan:
-        format === "excalidraw" ? planExcalidraw(value) : planJsonCanvas(value),
+        format === "excalidraw"
+          ? planExcalidraw(value)
+          : format === "memoria"
+            ? planMemoriaExport(value)
+            : planJsonCanvas(value),
     };
-  } catch {
+  } catch (error) {
+    if (error instanceof UnsupportedMemoriaVersionError) {
+      throw new ValidationError(
+        "This Memoria backup is from a newer version and cannot be opened.",
+      );
+    }
     throw new ValidationError(
       format === "excalidraw"
         ? "This Excalidraw file could not be read."
-        : "This JSON Canvas file could not be read.",
+        : format === "memoria"
+          ? "This Memoria backup could not be read."
+          : "This JSON Canvas file could not be read.",
     );
   }
 }
@@ -187,6 +205,9 @@ const BROUGHT_KIND: Partial<Record<ItemType, string>> = {
   [ItemType.SHAPE]: "shapes",
   [ItemType.ARROW]: "arrows",
   [ItemType.DRAWING]: "free drawings",
+  [ItemType.EMBED]: "embeds",
+  [ItemType.POLL]: "polls",
+  [ItemType.TABLE]: "tables",
 };
 
 /** File order, with linking arrows under everything. */
@@ -230,6 +251,7 @@ export async function createCanvasWithRows(
         height: row.planned.height,
         zIndex: zIndexOf(row, index),
         content: row.content as Prisma.InputJsonValue,
+        tags: row.planned.tags ?? [],
         createdById: input.userId,
         updatedById: input.userId,
       })),

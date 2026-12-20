@@ -20,14 +20,15 @@ import { describeCounts } from "@/lib/canvas-formats/describe";
 export interface CanvasImportResult {
   canvasId: string;
   name: string;
-  format: "json-canvas" | "excalidraw";
+  format: "json-canvas" | "excalidraw" | "memoria";
   itemCount: number;
   brought: Record<string, number>;
   leftOut: Record<string, number>;
 }
 
 /**
- * Open a `.canvas` (Obsidian) or `.excalidraw` file as a new canvas
+ * Open a `.canvas` (Obsidian), `.excalidraw` or Memoria JSON backup file as
+ * a new canvas
  * (IMP-096), then show what came in and what was left out.
  */
 export function ImportCanvasDialog({
@@ -110,8 +111,9 @@ export function ImportCanvasDialog({
         ) : (
           <>
             <Typography variant="body2" sx={{ color: "text.secondary" }}>
-              A <strong>.canvas</strong> file from Obsidian or a{" "}
-              <strong>.excalidraw</strong> drawing becomes a new canvas.
+              A <strong>.canvas</strong> file from Obsidian, a{" "}
+              <strong>.excalidraw</strong> drawing or a Memoria{" "}
+              <strong>.json</strong> backup becomes a new canvas.
             </Typography>
             {error && <Alert severity="error">{error}</Alert>}
             <Button
