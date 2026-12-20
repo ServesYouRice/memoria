@@ -356,6 +356,7 @@ export async function retrieveOwnedItems(
     const itemLinks = links.get(item.id);
     if (itemLinks) item.links = itemLinks;
   }
+  await keepLinksInScope(userId, scope, retrieved);
   return retrieved;
 }
 
@@ -397,10 +398,85 @@ export async function resolveAskScope(
   return { filter: ALL, used: { kind: "all", label: askScopeLabel(scope) } };
 }
 
-/** The canvases and tags the Ask box offers as scopes: the user's own only. */
-export async function listAskScopeChoices(userId: string) {
+/**
+ * The canvases a question may name as move targets (IMP-163). Only an "all"
+ * question sees the list of the person's canvases; a canvas or tag question
+ * sees no canvas outside the items it found.
+ */
+async function boardsForScope(
+  userId: string,
+  scope: AskScopeFilter,
+  items: AskRetrievedItem[],
+): Promise<AskBoard[]> {
+  if (scope.kind === "all") return listOwnedBoards(userId);
+  const byId = new Map<string, AskBoard>();
+  for (const item of items)
+    if (!byId.has(item.canvasId))
+      byId.set(item.canvasId, { id: item.canvasId, name: item.canvasName });
+  return [...byId.values()];
+}
+
+/**
+ * Drops linked items outside the scope, deleted or in a template, so their
+ * titles never reach the provider (IMP-163).
+ */
+async function keepLinksInScope(
+  userId: string,
+  scope: AskScopeFilter,
+  items: AskRetrievedItem[],
+) {
+  const linkedIds = [
+    ...new Set(
+      items.flatMap((item) =>
+        (item.links ?? []).flatMap((l) => l.itemId ?? []),
+      ),
+    ),
+  ];
+  if (linkedIds.length === 0) return;
+  const allowed = await prisma.canvasItem.findMany({
+    where: {
+      id: { in: linkedIds },
+      deletedAt: null,
+      canvas: { userId, isTemplate: false, deletedAt: null },
+      ...scopeWhere(scope),
+    },
+    select: { id: true },
+  });
+  const keep = new Set(allowed.map((row) => row.id));
+  for (const item of items) {
+    if (!item.links) continue;
+    const links = item.links.filter(
+      (link) => link.itemId !== undefined && keep.has(link.itemId),
+    );
+    if (links.length) item.links = links;
+    else delete item.links;
+  }
+}
+
+/**
+ * The canvases and tags the Ask box offers as scopes: the user's own only.
+ * A chosen canvas outside the first ASK_BOARD_LIMIT is added when it is
+ * theirs, so the box never falls back to all canvases (IMP-163).
+ */
+export async function listAskScopeChoices(
+  userId: string,
+  includeCanvasId?: string | null,
+) {
   const [canvases, tags] = await Promise.all([
-    listOwnedBoards(userId),
+    listOwnedBoards(userId).then(async (boards) => {
+      if (!includeCanvasId || boards.some((b) => b.id === includeCanvasId))
+        return boards;
+      const extra = await prisma.canvas.findFirst({
+        where: {
+          id: includeCanvasId,
+          userId,
+          isTemplate: false,
+          deletedAt: null,
+        },
+        select: { id: true, name: true },
+      });
+      return extra ? [...boards, extra] : boards;
+    }),
     prisma.$queryRaw<Array<{ tag: string }>>`
       SELECT tag FROM "CanvasItem" i
       JOIN "Canvas" c ON i."canvasId" = c."id",
@@ -459,13 +535,11 @@ export async function askMemoria(input: {
     input.userId,
     input.scope ?? { kind: "all" },
   );
-  const [items, boards] = await Promise.all([
-    retrieveOwnedItems(input.userId, input.question, {
-      embedQuery: input.embedQuery,
-      scope: scope.filter,
-    }),
-    listOwnedBoards(input.userId),
-  ]);
+  const items = await retrieveOwnedItems(input.userId, input.question, {
+    embedQuery: input.embedQuery,
+    scope: scope.filter,
+  });
+  const boards = await boardsForScope(input.userId, scope.filter, items);
   const { context, refs } = buildAskContext(items, boards);
   const prompt = buildAskPrompt(input.question, context, scope.used.label);
 

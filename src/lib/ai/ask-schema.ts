@@ -182,6 +182,8 @@ export interface AskRetrievedItem {
 
 export interface AskItemLink {
   direction: "to" | "from";
+  /** The linked item, so links outside the scope can be dropped (IMP-163). */
+  itemId?: string;
   title: string;
   label?: string | null;
 }

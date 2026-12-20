@@ -104,8 +104,16 @@ function scopeFromValue(
   return { kind: "all" };
 }
 
-async function fetchScopeChoices(): Promise<AskScopeChoices> {
-  const response = await apiFetch("/api/v1/ai/ask");
+async function fetchScopeChoices(
+  canvasId?: string | null,
+): Promise<AskScopeChoices> {
+  // The current canvas is asked for by id, so it is offered even when it is
+  // not among the most recent canvases (IMP-163).
+  const response = await apiFetch(
+    canvasId
+      ? `/api/v1/ai/ask?canvasId=${encodeURIComponent(canvasId)}`
+      : "/api/v1/ai/ask",
+  );
   if (!response.ok) return { canvases: [], tags: [] };
   const body = (await response
     .json()
@@ -194,7 +202,7 @@ export function AskPalette({
   useEffect(() => {
     if (!open) return;
     let cancelled = false;
-    fetchScopeChoices()
+    fetchScopeChoices(canvasId)
       .then((loaded) => {
         if (cancelled) return;
         setChoices(loaded);

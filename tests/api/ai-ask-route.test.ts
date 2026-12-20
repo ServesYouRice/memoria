@@ -116,4 +116,19 @@ describe("Ask scope on the route (IMP-101)", () => {
     mocks.auth.mockResolvedValue(null);
     expect((await GET(request(undefined))).status).toBe(401);
   });
+
+  it("adds the asked-for canvas to the choices (IMP-163)", async () => {
+    mocks.auth.mockResolvedValue({ user: { id: "user-1", email: "a@b.c" } });
+    mocks.listAskScopeChoices.mockResolvedValue({ canvases: [], tags: [] });
+    const req = new Request(
+      "http://localhost/api/v1/ai/ask?canvasId=canvas-old",
+    );
+    (req as any).nextUrl = new URL(req.url);
+    const response = await GET(req as unknown as NextRequest);
+    expect(response.status).toBe(200);
+    expect(mocks.listAskScopeChoices).toHaveBeenLastCalledWith(
+      "user-1",
+      "canvas-old",
+    );
+  });
 });
