@@ -23,6 +23,8 @@ async function createUser(autoEnrichLinks = true) {
     data: {
       email: `enrich-${randomBytes(6).toString("hex")}@example.com`,
       autoEnrichLinks,
+      // Off for new accounts; these people chose to let AI read their links.
+      aiEnrichLinks: true,
     },
   });
 }
