@@ -61,6 +61,10 @@ overrides:
   # helpers still ask for 7.x; 8.x is ESM only, which Node 26 also loads through
   # require().
   "parse5@<8.1.1": ">=8.1.1 <9"
+  # GHSA-42h4-gpjh-8xhf and GHSA-67qx-9g9r-35qr: domutils <4.1.0 takes
+  # excessive CPU time on deeply nested or wide documents. cheerio 1.2.0, the
+  # latest release, and its selector packages still ask for 3.x.
+  "domutils@<4.1.0": ">=4.1.0 <5"
 
 allowBuilds:
   "@percy/core": true
@@ -79,3 +83,9 @@ allowBuilds:
 # binding (prebuilt native code for drawing pages) is never used.
 ignoredOptionalDependencies:
   - "@napi-rs/canvas"
+
+# domutils 4 no longer re-exports domhandler's isTag and its like, which
+# cheerio-select 2.1.0 hands to css-select. The patch adds that one line back.
+# Drop it with the domutils override once cheerio asks for domutils 4 itself.
+patchedDependencies:
+  domutils@4.1.2: patches/domutils@4.1.2.patch

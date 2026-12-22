@@ -15,6 +15,7 @@ dist
 implementation
 node_modules
 out
+memoria-sbom.cdx.json
 playwright-report
 test-results
 tests

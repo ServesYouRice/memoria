@@ -58,6 +58,16 @@ describe("release command", () => {
     expect(build?.args[flag + 1]).toBe("linux/amd64");
   });
 
+  it("puts the full commit into the image and builds one plain image", () => {
+    const { run, calls } = fakeRun();
+    release(parseArgs([]), { run, log: quiet });
+    const build = calls.find(
+      (call) => call.command === "docker" && call.args[0] === "build",
+    );
+    expect(build?.args).toContain(`REVISION=${REVISION}`);
+    expect(build?.args).toContain("--provenance=false");
+  });
+
   it("pushes and returns the digest with --push", () => {
     const { run, calls } = fakeRun();
     const result = release(parseArgs(["--push"]), { run, log: quiet });
