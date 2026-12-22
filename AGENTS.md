@@ -101,3 +101,9 @@ only for independent work with disjoint file ownership; the coordinator alone
 updates the Kanban and integrates results. A lower-tier executor should consult
 an advisor/high-tier model only for a concrete architecture, security, or
 debugging impasse, then continue execution itself.
+
+## Work that is left
+
+End every pull request description with a `## Backlog` section: what this change finished, what it leaves open
+and why, and questions for the maintainer. Without a pull request, put it in your last message.
+Do not describe an unfixed security problem there: tell the maintainer directly.
