@@ -28,8 +28,11 @@ overrides:
   # cheerio (7.x) and jsdom under isomorphic-dompurify (8.x).
   "undici@>=7 <7.30.1": ">=7.30.1 <8"
   "undici@>=8 <8.12.2": ">=8.12.2 <9"
-  # Transitive via prisma/@prisma/client and tiptap respectively.
-  "mysql2@<3.22.0": ">=3.22.0 <4"
+  # GHSA-f763-mv98-7rv9: mysql2 <3.25.0 allows SQL injection when the server
+  # runs with NO_BACKSLASH_ESCAPES. Transitive via prisma and better-auth; this
+  # app uses PostgreSQL.
+  "mysql2@<3.25.0": ">=3.25.0 <4"
+  # Transitive via tiptap.
   "prosemirror-view@<1.42.3": ">=1.42.3 <2"
   "source-map-js@<1.2.2": ">=1.2.2 <2"
   # GHSA-hrxw-jjj6-2g2j: dompurify <3.5.0 lets a nested <form> slip a template
@@ -53,6 +56,11 @@ overrides:
   # fixed line in package.json; this covers the copies under openai and
   # happy-dom.
   "ws@>=8 <8.23.0": ">=8.23.0 <9"
+  # GHSA-wp8c-jm64-5g84: parse5 <8.1.1 can be made to hang on malformed
+  # surrogate pairs. cheerio 1.2.0, the latest release, and its two parse5
+  # helpers still ask for 7.x; 8.x is ESM only, which Node 26 also loads through
+  # require().
+  "parse5@<8.1.1": ">=8.1.1 <9"
 
 allowBuilds:
   "@percy/core": true
