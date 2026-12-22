@@ -4,6 +4,10 @@
 // the infra repo pins (infra README, "How a release lands"). It never touches
 // infra.
 //
+// A merge to main runs it on GitHub without --push, and uploads the image once
+// the whole gate has passed on it (.github/workflows/release-build.yml).
+// --push is the way to publish without GitHub.
+//
 //   pnpm release                  dry run: audit, build, Trivy scan
 //   pnpm release --push           the same, then push and print the digest
 //   pnpm release --image <name>   another repository (default below)
@@ -73,8 +77,12 @@ export function release(options, { run = defaultRun, log = console.log } = {}) {
     '--pull',
     '--platform',
     PLATFORM,
-    '--label',
-    `org.opencontainers.image.revision=${revision}`,
+    // One plain image, not an index around it: the digest that was scanned is
+    // the digest the registry gives.
+    '--provenance=false',
+    // The Dockerfile turns it into the revision label and the app's release.
+    '--build-arg',
+    `REVISION=${revision}`,
     '--tag',
     tag,
     '.',
@@ -110,7 +118,7 @@ export function release(options, { run = defaultRun, log = console.log } = {}) {
   const digest = reference.slice(reference.indexOf('@') + 1);
   log(`Released commit ${revision} as ${options.image}@${digest}`);
   log(
-    'Next: set digest and APP_REVISION in infra apps/memoria/staging/release/kustomization.yaml.',
+    'Next: set the digest in infra apps/memoria/staging/release/kustomization.yaml.',
   );
   return { revision, tag, digest };
 }

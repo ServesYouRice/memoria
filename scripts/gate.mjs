@@ -72,7 +72,8 @@ export const STAGES = {
     ],
   },
   integration: {
-    summary: 'PostgreSQL integration tests + schema drift (needs TEST_DATABASE_URL)',
+    summary:
+      'PostgreSQL integration tests + schema drift (needs TEST_DATABASE_URL, and a Redis at TEST_REDIS_URL or 127.0.0.1:6379)',
     requireEnv: ['TEST_DATABASE_URL'],
     steps: [generate, pnpm('test:integration')],
   },

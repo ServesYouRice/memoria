@@ -1,4 +1,6 @@
-FROM node:26.15.0-alpine AS source
+# The base is pinned by digest. Raise the tag and the digest together, in both
+# stages.
+FROM node:26.15.0-alpine@sha256:df75aada7d777a1df91caffb68473c444bd6c9704280d878e6d66b4f638a58d3 AS source
 
 WORKDIR /app
 RUN npm install --global pnpm@11.29.1
@@ -37,7 +39,7 @@ ENV NODE_ENV=production \
 RUN pnpm db:generate && pnpm build && pnpm prune --prod --ignore-scripts \
   && rm -rf .next/cache
 
-FROM node:26.15.0-alpine AS runtime
+FROM node:26.15.0-alpine@sha256:df75aada7d777a1df91caffb68473c444bd6c9704280d878e6d66b4f638a58d3 AS runtime
 
 ENV NODE_ENV=production
 # server.ts binds the interface HOSTNAME names, and the container runtime
@@ -76,6 +78,14 @@ COPY --from=build --chown=memoria:memoria /app/src/lib/uploads/s3-client.mjs ./s
 # s3-client.mjs imports it; without it web, sync and worker fail at start.
 COPY --from=build --chown=memoria:memoria /app/src/lib/uploads/s3-endpoint.mjs ./src/lib/uploads/s3-endpoint.mjs
 COPY --from=build --chown=memoria:memoria /app/src/lib/operations/setup-fixes.mjs ./src/lib/operations/setup-fixes.mjs
+
+# The commit this image was built from (scripts/release.mjs passes it): the
+# label is what a deployment checks, and error reports and traces carry the
+# same value as their release. Empty in a build that names no commit.
+ARG REVISION=""
+LABEL org.opencontainers.image.source="https://github.com/ServesYouRice/memoria" \
+      org.opencontainers.image.revision="${REVISION}"
+ENV SENTRY_RELEASE="${REVISION}"
 
 USER memoria
 EXPOSE 3000

@@ -211,14 +211,16 @@ available from Git history rather than retained beside live work.
 
 ## Verification
 
-Verification is local; there is no hosted CI. `pnpm gate` is the single entry
+Verification is local, before the push. After a merge to `main` the release
+build runs the same gate on GitHub, without the `perf` stage, and uploads the
+image ([DEPLOYMENT.md](./DEPLOYMENT.md#release)). `pnpm gate` is the single entry
 point (`scripts/gate.mjs` also pins the Node and pnpm versions):
 
 ```bash
 pnpm gate                # fast: install, prisma generate, lint, type-check, coverage, route coverage
 pnpm gate build          # production build + bundle budgets
 pnpm gate audit          # prod dependency audit, license inventory, GPL/AGPL denial
-pnpm gate integration    # PostgreSQL integration + schema drift (TEST_DATABASE_URL, a *test* DB)
+pnpm gate integration    # PostgreSQL integration + schema drift (TEST_DATABASE_URL, a *test* DB; a Redis at TEST_REDIS_URL)
 pnpm gate redis          # real Valkey under the shared-cluster ACL (~memoria:*, &memoria:*) (docker)
 pnpm gate container      # clean image build + CycloneDX SBOM (docker, syft)
 pnpm gate e2e            # production-image E2E + ops smoke: chromium, firefox, webkit (docker)
