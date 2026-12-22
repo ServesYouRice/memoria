@@ -9,6 +9,10 @@ superseded audits, and unselected proposals are removed from the working tree;
 Git history remains their source of record. Missing card numbers are therefore
 intentional and never imply work.
 
+`TASK-nnn`, `VAL-nnn` and `Q-nnn` numbers in comments and tests come from a
+finished plan: look them up in `.arbitra/plans/2026-11-11-bcd4fc1e/` at commit
+`726b4a6` (`git show 726b4a6:.arbitra/plans/2026-11-11-bcd4fc1e/PROGRESS.md`).
+
 ## Status rules
 
 - `READY`: may start now.
