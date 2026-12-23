@@ -255,8 +255,14 @@ describe("offline canvas edits", () => {
       canvasId: canvas.id,
       member: owner,
     });
-    await waitFor(() => reconnected.getSnapshot().restored);
+    // Watched, not polled: the device copy shows for a few milliseconds until
+    // the sync, and a poll that misses them would wait for ever.
+    let openedFromCopy = false;
+    reconnected.subscribe(() => {
+      openedFromCopy ||= reconnected.getSnapshot().restored;
+    });
     await waitForStored(reconnected);
+    expect(openedFromCopy).toBe(true);
 
     const rows = await prisma.canvasItem.findMany({
       where: { canvasId: canvas.id, deletedAt: null },
