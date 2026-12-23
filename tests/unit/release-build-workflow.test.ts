@@ -72,14 +72,10 @@ function violations(raw: string): string[] {
     "one run can cancel another",
   );
   rule(!text.includes("continue-on-error"), "a failure can be passed over");
-  rule(
-    [...text.matchAll(/secrets\.(\w+)/g)].every(
-      (match) => match[1] === "GITHUB_TOKEN",
-    ),
-    "uses a stored secret",
-  );
+  rule(!/\bsecrets\b/.test(text), "uses a stored secret");
   for (const [, action] of text.matchAll(/uses: (\S+)/g)) {
     rule(/@[0-9a-f]{40}$/.test(action!), `${action} is not pinned to a commit`);
+    rule(action!.startsWith("actions/"), `${action} is not GitHub's own action`);
   }
   for (const [name, job] of Object.entries(all)) {
     if (name !== "not-main") {
@@ -180,7 +176,8 @@ describe("release build workflow", () => {
     ["  contents: read\n\n", "  contents: write\n\n", "more than reading"],
     ["in-progress: false", "in-progress: true", "one run can cancel another"],
     ["    timeout-minutes: 45", "    continue-on-error: true", "passed over"],
-    ["secrets.GITHUB_TOKEN", "secrets.REGISTRY", "stored secret"],
+    ["{{ github.token }}", "{{ secrets.REGISTRY }}", "stored secret"],
+    ["uses: actions/", "uses: someone/", "GitHub's own action"],
     [/@[0-9a-f]{40} # v7\.0\.1/, "@v7", "not pinned"],
     [`${MAIN_ONLY}\n`, "", "runs outside main"],
     [
