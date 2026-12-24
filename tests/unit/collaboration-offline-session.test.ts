@@ -22,6 +22,8 @@ const providers = vi.hoisted(() => {
     connects = 0;
     constructor(readonly config: ProviderConfig) {
       created.push(this);
+      // As the real one does, before the caller holds the new provider.
+      config.onStatus({ status: "connecting" });
     }
     disconnects = 0;
     async connect() {
