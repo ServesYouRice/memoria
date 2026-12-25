@@ -149,6 +149,15 @@ describe("dashboard first steps", () => {
     expect(screen.getByTestId("activity-feed-panel")).toBeTruthy();
   });
 
+  // IMP-177: with one canvas, filter, sort and view choices are not shown.
+  it("hides list choices that do nothing for a single canvas", () => {
+    render(<DashboardContent />);
+    expect(screen.queryByLabelText("Filter by name")).toBeNull();
+    expect(screen.queryByLabelText("Sort by")).toBeNull();
+    expect(screen.queryByRole("group", { name: "Canvas view" })).toBeNull();
+    expect(screen.getByText("garden plans")).toBeTruthy();
+  });
+
   it("shows the canvas initial when there is no preview", () => {
     render(<DashboardContent />);
     expect(screen.getByTestId("canvas-card-placeholder").textContent).toBe("G");

@@ -57,18 +57,19 @@ function StarterTile({ tile }: { tile: Tile }) {
       focusRipple
       sx={{
         display: "flex",
-        // Phones: icon over a short label, side by side (IMP-083).
-        flexDirection: { xs: "column", sm: "row" },
-        justifyContent: { xs: "center", sm: "flex-start" },
-        gap: { xs: 0.75, sm: 1.5 },
-        minHeight: 64,
-        px: { xs: 1, sm: 2 },
-        py: 1.5,
+        // Phones: icon beside a short label in one low row, so a recent
+        // canvas stays on the first screen (IMP-083, IMP-177).
+        flexDirection: "row",
+        justifyContent: "flex-start",
+        gap: { xs: 1, sm: 1.5 },
+        minHeight: { xs: 56, sm: 64 },
+        px: { xs: 1.25, sm: 2 },
+        py: { xs: 1, sm: 1.5 },
         borderRadius: 3,
         border: "1px solid",
         borderColor: "divider",
         bgcolor: "background.paper",
-        textAlign: { xs: "center", sm: "left" },
+        textAlign: "left",
         transition: `border-color 150ms ${motion.easeOut}, transform 220ms ${motion.springGentle}, box-shadow 220ms ${motion.springGentle}`,
         "&:hover": {
           borderColor: "primary.main",
@@ -174,7 +175,7 @@ export function StarterRow() {
           display: "grid",
           gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
           gap: 1.5,
-          mb: 3,
+          mb: { xs: 2, sm: 3 },
         }}
       >
         {tiles.map((tile) => (

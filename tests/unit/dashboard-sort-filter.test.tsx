@@ -161,6 +161,23 @@ describe("dashboard sort and filter (IMP-136)", () => {
     ).toBe("");
   });
 
+  // IMP-177: on a phone Select and Import sit in one menu.
+  it("offers Select and Import from the More actions menu", () => {
+    render(<DashboardContent />);
+    // Shown below `sm` only; this window is desktop-sized (see the e2e).
+    const more = screen.getByLabelText("More actions", { selector: "button" });
+    expect(more.getAttribute("aria-haspopup")).toBe("menu");
+    fireEvent.click(more);
+    const menu = screen.getByRole("menu", { name: "More actions" });
+    expect(
+      Array.from(menu.querySelectorAll('[role="menuitem"]')).map(
+        (item) => item.textContent,
+      ),
+    ).toEqual(["Select canvases", "Import"]);
+    fireEvent.click(screen.getByRole("menuitem", { name: "Select canvases" }));
+    expect(screen.getByText("0 selected")).toBeTruthy();
+  });
+
   it("hides the row when there are no canvases and no filter", () => {
     list.names = [];
     render(<DashboardContent />);

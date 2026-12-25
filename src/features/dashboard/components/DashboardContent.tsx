@@ -15,6 +15,8 @@ import {
   DialogTitle,
   IconButton,
   InputAdornment,
+  Menu,
+  MenuItem,
   Paper,
   TextField,
   ToggleButton,
@@ -34,6 +36,7 @@ import {
   FolderOutlined as WorkspaceIcon,
   GridView as GridViewIcon,
   History as ActivityIcon,
+  MoreHoriz as MoreIcon,
   UploadFile,
   ViewList as ViewListIcon,
 } from "@mui/icons-material";
@@ -73,6 +76,10 @@ import {
 
 const canvasCount = (count: number) =>
   `${count} canvas${count === 1 ? "" : "es"}`;
+
+// IMP-177: secondary header actions collapse into one menu on a phone.
+const WIDER_THAN_PHONE = { display: { xs: "none", sm: "inline-flex" } };
+const PHONE_ONLY = { display: { xs: "inline-flex", sm: "none" } };
 
 const SORT_STORAGE_KEY = "memoria.dashboard.sort";
 const VIEW_MODE_STORAGE_KEY = "memoria.dashboard.viewMode";
@@ -179,6 +186,7 @@ export function DashboardContent({ userName }: { userName?: string | null }) {
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
   const [importDialogOpen, setImportDialogOpen] = useState(false);
+  const [moreAnchor, setMoreAnchor] = useState<HTMLElement | null>(null);
 
   // `/templates` lands here with `?new=1`: open "New canvas" once, then
   // drop the parameter so a refresh does not reopen it (IMP-126).
@@ -470,13 +478,18 @@ export function DashboardContent({ userName }: { userName?: string | null }) {
     canvasesData?.pages[0]?.pagination.total ?? canvases.length;
   const allCount = allCanvasesData?.pages[0]?.pagination.total ?? totalCount;
   const filtering = filterQuery.length > 0;
+  // IMP-177: filter, sort and view choices help only with more than one
+  // canvas; an active filter always keeps them, so it can be cleared.
   const showListControls =
-    !selectionMode && (allCount > 0 || filterText.length > 0 || filtering);
+    !selectionMode && (allCount > 1 || filterText.length > 0 || filtering);
   const activityVisible = showActivity && !activityCollapsed;
   const canShowWorkspacePills =
     !selectionMode &&
     hasUseWorkspacesHook() &&
-    (showListControls || Boolean(workspaceId));
+    (allCount > 0 ||
+      filterText.length > 0 ||
+      filtering ||
+      Boolean(workspaceId));
 
   const renderCanvasCard = (
     canvas: (typeof canvases)[number],
@@ -568,6 +581,7 @@ export function DashboardContent({ userName }: { userName?: string | null }) {
                   selectionMode ? <CloseIcon /> : <CheckBoxOutlineBlank />
                 }
                 onClick={toggleSelectionMode}
+                sx={selectionMode ? undefined : WIDER_THAN_PHONE}
               >
                 {selectionMode ? "Cancel" : "Select"}
               </Button>
@@ -576,6 +590,7 @@ export function DashboardContent({ userName }: { userName?: string | null }) {
               variant="outlined"
               startIcon={<UploadFile />}
               onClick={() => setImportDialogOpen(true)}
+              sx={WIDER_THAN_PHONE}
             >
               Import
             </Button>
@@ -586,6 +601,54 @@ export function DashboardContent({ userName }: { userName?: string | null }) {
             >
               New canvas
             </Button>
+            {/* IMP-177: on a phone, Select and Import sit in one menu. */}
+            {!selectionMode && (
+              <>
+                <IconButton
+                  aria-label="More actions"
+                  aria-haspopup="menu"
+                  aria-expanded={Boolean(moreAnchor)}
+                  onClick={(event) => setMoreAnchor(event.currentTarget)}
+                  sx={{
+                    ...PHONE_ONLY,
+                    border: "1px solid",
+                    borderColor: "divider",
+                    borderRadius: 2,
+                    minWidth: TOUCH_TARGET,
+                    minHeight: TOUCH_TARGET,
+                  }}
+                >
+                  <MoreIcon />
+                </IconButton>
+                <Menu
+                  open={Boolean(moreAnchor)}
+                  anchorEl={moreAnchor}
+                  onClose={() => setMoreAnchor(null)}
+                  slotProps={{ list: { "aria-label": "More actions" } }}
+                >
+                  {hasCanvases && (
+                    <MenuItem
+                      onClick={() => {
+                        setMoreAnchor(null);
+                        toggleSelectionMode();
+                      }}
+                      sx={{ minHeight: TOUCH_TARGET }}
+                    >
+                      Select canvases
+                    </MenuItem>
+                  )}
+                  <MenuItem
+                    onClick={() => {
+                      setMoreAnchor(null);
+                      setImportDialogOpen(true);
+                    }}
+                    sx={{ minHeight: TOUCH_TARGET }}
+                  >
+                    Import
+                  </MenuItem>
+                </Menu>
+              </>
+            )}
           </>
         }
       />
@@ -690,10 +753,10 @@ export function DashboardContent({ userName }: { userName?: string | null }) {
             <Box
               sx={{
                 display: "flex",
-                flexDirection: { xs: "column", sm: "row" },
-                alignItems: { xs: "stretch", sm: "center" },
+                alignItems: "center",
                 flexWrap: "wrap",
-                gap: 1.5,
+                // IMP-177: two short rows on a phone, one row wider up.
+                gap: { xs: 1, sm: 1.5 },
                 mb: 2,
               }}
             >
@@ -719,7 +782,7 @@ export function DashboardContent({ userName }: { userName?: string | null }) {
                     ) : undefined,
                   },
                 }}
-                sx={{ width: { xs: "100%", sm: 260 } }}
+                sx={{ flex: { xs: "1 1 100%", sm: "0 0 260px" } }}
               />
               <TextField
                 select
@@ -728,7 +791,7 @@ export function DashboardContent({ userName }: { userName?: string | null }) {
                 value={sort}
                 onChange={(e) => changeSort(e.target.value as CanvasListSort)}
                 slotProps={{ select: { native: true } }}
-                sx={{ width: { xs: "100%", sm: 200 } }}
+                sx={{ flex: { xs: "1 1 0", sm: "0 0 200px" }, minWidth: 0 }}
               >
                 {Object.entries(SORT_LABELS).map(([value, label]) => (
                   <option key={value} value={value}>
@@ -803,12 +866,23 @@ export function DashboardContent({ userName }: { userName?: string | null }) {
                       }
                       sx={{
                         whiteSpace: "nowrap",
+                        // Icon only on a phone.
+                        minWidth: { xs: TOUCH_TARGET, sm: 64 },
+                        "& .MuiButton-startIcon": {
+                          mr: { xs: 0, sm: 1 },
+                          ml: { xs: 0, sm: -0.5 },
+                        },
                         "@media (pointer: coarse)": {
                           minHeight: TOUCH_TARGET,
                         },
                       }}
                     >
-                      {activityCollapsed ? "Show activity" : "Hide activity"}
+                      <Box
+                        component="span"
+                        sx={{ display: { xs: "none", sm: "inline" } }}
+                      >
+                        {activityCollapsed ? "Show activity" : "Hide activity"}
+                      </Box>
                     </Button>
                   </Tooltip>
                 )}

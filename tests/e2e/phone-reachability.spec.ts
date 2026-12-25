@@ -46,5 +46,42 @@ for (const viewport of [
         ),
       ).toBe(false);
     });
+
+    // IMP-177: quick capture, a recent canvas and New canvas are on the
+    // first screen; Select and Import stay one tap away.
+    test("dashboard keeps a recent canvas within reach", async ({ page }) => {
+      await registerAndVerify(page, uniqueEmail("phone-dashboard"));
+      const workspace = await page.request.post("/api/v1/workspaces", {
+        data: { name: "Trips" },
+      });
+      expect(workspace.ok()).toBe(true);
+      await createCanvas(page, "Lisbon weekend");
+      await page.goto("/dashboard");
+
+      const firstCard = page.getByRole("link", { name: /^Lisbon weekend/ });
+      await expect(firstCard).toBeVisible();
+      const card = await firstCard.boundingBox();
+      expect(card, "first canvas card is rendered").not.toBeNull();
+      expect(
+        card!.y,
+        "first canvas starts on the first screen",
+        // It started near 600px before IMP-177; keep a card in view.
+      ).toBeLessThanOrEqual(Math.min(520, viewport.height - 120));
+      await expect(
+        page.getByRole("button", { name: "New canvas" }),
+      ).toBeVisible();
+      await expect(
+        page.getByRole("button", { name: /Save a link/ }),
+      ).toBeVisible();
+
+      await page.getByRole("button", { name: "More actions" }).click();
+      const menu = page.getByRole("menu", { name: "More actions" });
+      await expect(
+        menu.getByRole("menuitem", { name: "Select canvases" }),
+      ).toBeVisible();
+      await menu.getByRole("menuitem", { name: "Import" }).click();
+      await expect(page.getByRole("dialog")).toBeVisible();
+      await page.keyboard.press("Escape");
+    });
   });
 }
