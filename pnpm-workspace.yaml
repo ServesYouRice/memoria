@@ -65,6 +65,21 @@ overrides:
   # excessive CPU time on deeply nested or wide documents. cheerio 1.2.0, the
   # latest release, and its selector packages still ask for 3.x.
   "domutils@<4.1.0": ">=4.1.0 <5"
+  # GHSA-4x64-245j-54h4, GHSA-2xp8-p559-r942 and GHSA-9j36-46c5-8qff:
+  # css-what <8.1.0 takes excessive time on crafted selectors. Reached via
+  # cheerio's selector packages; the app only uses selectors of its own.
+  "css-what@<8.1.0": ">=8.1.0 <9"
+  # GHSA-6jpm-p5cq-9q44: terser <5.51.3. Build tool, via webpack and vite.
+  "terser@<5.51.3": ">=5.51.3 <6"
+  # Developer tools only, none is in the running app:
+  # ws 7 under @next/bundle-analyzer (GHSA-37g9-w4hg-h9qr), basic-ftp and
+  # fast-xml-parser under @percy/cli (GHSA-c475-qrg2-pj4r, GHSA-5pm8-86m8-9m6r,
+  # GHSA-r4jh-29pc-gfqr, GHSA-7cfw-w2rf-f3jc, GHSA-474x-hrwr-fgx4), minimatch
+  # under typescript-eslint (GHSA-g3hv-75wg-m249, GHSA-c859-jr93-m5j4).
+  "ws@>=7 <7.5.14": ">=7.5.14 <8"
+  "basic-ftp@<6.2.4": ">=6.2.4 <7"
+  "fast-xml-parser@<5.12.1": ">=5.12.1 <6"
+  "minimatch@>=7 <11.0.8": ">=11.0.8 <12"
 
 allowBuilds:
   "@percy/core": true
