@@ -87,7 +87,10 @@ const AIDialog = dynamic(
 );
 
 interface CanvasDialogsProps {
+  /** The board's own flags: read-only while an old version is previewed. */
   capabilities: CanvasCapabilities;
+  /** Who may restore a version, also from inside its preview. */
+  canRestore: boolean;
   canvasId: string;
   canvasName: string;
   items: CanvasItem[];
@@ -166,6 +169,7 @@ interface CanvasDialogsProps {
 
 export function CanvasDialogs({
   capabilities,
+  canRestore,
   canvasId,
   canvasName,
   items,
@@ -319,7 +323,7 @@ export function CanvasDialogs({
         open={versionHistoryOpen}
         onClose={() => setVersionHistoryOpen(false)}
         canvasId={canvasId}
-        canRestore={capabilities.canEditItems}
+        canRestore={canRestore}
       />
 
       <ExportDialog

@@ -22,12 +22,6 @@ export {
 } from "./use-canvas-dialogs";
 export { useCanvasChat, type CanvasChatState } from "./use-canvas-chat";
 export {
-  useCanvasAlignment,
-  type CanvasAlignmentHandlers,
-  type AlignmentType,
-  type DistributionType,
-} from "./use-canvas-alignment";
-export {
   useCanvasContextMenu,
   type ContextMenuHandlers,
   type ContextMenuPosition,

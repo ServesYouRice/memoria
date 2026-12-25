@@ -31,15 +31,19 @@ export function isPreselected(tab) {
 }
 
 /**
- * Loopback development hosts, the only ones plain http:// may reach:
- * localhost (and *.localhost), 127.0.0.0/8 and [::1]. URL.hostname keeps the
- * brackets around IPv6 addresses.
+ * This computer's own addresses, the only ones plain http:// may reach:
+ * localhost (and *.localhost), 127.0.0.1 and [::1], the same ones
+ * manifest.json may ask access to. URL.hostname keeps the brackets around
+ * IPv6 addresses.
  */
 export function isLoopbackHost(hostname) {
   const host = String(hostname || "").toLowerCase();
-  if (host === "localhost" || host.endsWith(".localhost")) return true;
-  if (host === "[::1]") return true;
-  return /^127(?:\.(?:25[0-5]|2[0-4]\d|1?\d?\d)){3}$/.test(host);
+  return (
+    host === "localhost" ||
+    host.endsWith(".localhost") ||
+    host === "127.0.0.1" ||
+    host === "[::1]"
+  );
 }
 
 /**

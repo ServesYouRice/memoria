@@ -28,7 +28,6 @@
  * });
  * ```
  *
- * @see {@link useAutosave} for debounced autosave implementation
  * @see {@link useCanvasHistory} for undo/redo with items
  */
 

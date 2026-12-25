@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { AUTH_RATE_LIMIT_GROUPS } from "@/middleware/auth-rate-limit";
 import { readFileSync, existsSync, writeFileSync, unlinkSync } from "fs";
 import { spawnSync } from "child_process";
 import { createServer } from "net";
@@ -84,6 +85,17 @@ describe("self-host configuration enforceability (IMP-042 / IMP-055)", () => {
         expect(block, name).toContain(
           "TRUSTED_PROXY_CIDRS: ${TRUSTED_PROXY_CIDRS:-}",
         );
+      }
+    });
+
+    it("passes every sign-in limit group to the app", () => {
+      const composeContent = readFileSync(
+        path.join(rootDir, "docker-compose.yml"),
+        "utf8",
+      );
+      for (const group of AUTH_RATE_LIMIT_GROUPS) {
+        const name = `AUTH_${group.toUpperCase().replace(/-/g, "_")}_RATE_LIMIT_MAX_REQUESTS`;
+        expect(composeContent).toContain(`${name}: \${${name}:-}`);
       }
     });
 

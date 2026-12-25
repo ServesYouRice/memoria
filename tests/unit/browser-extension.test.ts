@@ -12,6 +12,7 @@ import {
   chunk,
   closableTabIds,
   isApiKey,
+  isLoopbackHost,
   isPreselected,
   normalizeServerUrl,
   originPattern,
@@ -79,10 +80,23 @@ describe("browser extension helpers", () => {
     expect(normalizeServerUrl("http://127.0.0.1:3000")).toBe(
       "http://127.0.0.1:3000",
     );
-    expect(normalizeServerUrl("http://127.5.6.7")).toBe("http://127.5.6.7");
+    expect(() => normalizeServerUrl("http://127.5.6.7")).toThrow();
     expect(normalizeServerUrl("http://[::1]:3000")).toBe("http://[::1]:3000");
     expect(() => normalizeServerUrl("http://127.0.0.1.example.com")).toThrow();
     expect(() => normalizeServerUrl("http://localhost.example.com")).toThrow();
+  });
+
+  it("asks for plain-HTTP access to this computer only", () => {
+    const manifest = JSON.parse(
+      readFileSync("integrations/browser-extension/manifest.json", "utf8"),
+    ) as { optional_host_permissions: string[] };
+    const hosts = manifest.optional_host_permissions
+      .filter((pattern) => !pattern.startsWith("https://"))
+      .map((pattern) => /^http:\/\/(.+)\/\*$/.exec(pattern)![1]!);
+    expect(hosts).toHaveLength(4);
+    for (const host of hosts) {
+      expect(isLoopbackHost(host.replace("*", "app"))).toBe(true);
+    }
   });
 
   it("never sends the API key to a remote plain-HTTP address", async () => {

@@ -26,7 +26,7 @@ the page you are on to Memoria; a second view saves every open tab.
 | `contextMenus` | The right-click "Save to Memoria" entry |
 | `tabs` | List and close tabs for "Save all tabs" |
 | `storage` | Your Memoria address, API key and last chosen canvas |
-| Your Memoria address (asked at setup) | Send saves to your Memoria, nothing else |
+| Your Memoria address (asked at setup) | Send saves to your Memoria, nothing else. Plain `http://` works only for a copy on this computer (`localhost`, `127.0.0.1`, `[::1]`) |
 
 No page is read until you save it.
 

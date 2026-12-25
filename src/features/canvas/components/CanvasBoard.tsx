@@ -2892,9 +2892,10 @@ function CanvasBoardContent({ canvasId }: CanvasBoardProps) {
       />
 
       <CanvasDialogs
-        // Every opener of an item dialog reads the preview capabilities;
-        // the base ones keep version restore available while previewing.
-        capabilities={baseCapabilities}
+        // Read-only while a version is previewed: its items carry live ids,
+        // so a colour or a duplicate would change the live canvas.
+        capabilities={capabilities}
+        canRestore={canRestore}
         canvasId={canvasId}
         canvasName={canvasName}
         items={allItems}
