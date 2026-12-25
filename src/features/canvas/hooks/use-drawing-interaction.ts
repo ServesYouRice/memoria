@@ -47,6 +47,8 @@ export function useDrawingInteraction({
     y: number;
     width: number;
     height: number;
+    /** Where the drag started and where the pointer is (arrows). */
+    points: [number, number, number, number];
   } | null>(null);
 
   const handleMouseDown = useCallback(
@@ -76,6 +78,7 @@ export function useDrawingInteraction({
           y: pos.y,
           width: 0,
           height: 0,
+          points: [pos.x, pos.y, pos.x, pos.y],
         });
       }
     },
@@ -111,6 +114,7 @@ export function useDrawingInteraction({
           y: height > 0 ? creationStart.y : pos.y,
           width: Math.abs(width),
           height: Math.abs(height),
+          points: [creationStart.x, creationStart.y, pos.x, pos.y],
         });
       }
     },

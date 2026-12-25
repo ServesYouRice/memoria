@@ -22,7 +22,6 @@ import {
   DEFAULT_SUGGESTION_TTL_DAYS,
   AGENT_CAPABILITY_RUNGS,
 } from "@/lib/agents/constants";
-import { sanitizeComment } from "@/lib/sanitization";
 import { parseCanvasItemContent } from "@/lib/validation/canvas-item";
 import { ItemType } from "@/types/canvas";
 import { lockCanvasForMutation } from "@/lib/canvas/mutation-lock";
@@ -787,7 +786,10 @@ export async function createCanvasItemComment(input: {
   content: string;
   summary: string;
 }) {
-  const sanitizedContent = sanitizeComment(input.content);
+  // Plain text, as a person's comment: stored as typed (trimmed) and only
+  // ever rendered as text.
+  const content = input.content.trim();
+  if (!content) throw new BadRequestError("Comment cannot be empty");
 
   return prisma.$transaction(async (tx) => {
     const item = await getCanvasItemScopeTx(
@@ -808,7 +810,7 @@ export async function createCanvasItemComment(input: {
         summary: input.summary,
         requestFingerprint: buildRequestFingerprint({
           itemId: input.itemId,
-          content: sanitizedContent,
+          content,
           summary: input.summary,
         }),
       },
@@ -830,7 +832,7 @@ export async function createCanvasItemComment(input: {
       data: {
         itemId: input.itemId,
         userId: input.actor.userId,
-        content: sanitizedContent,
+        content,
       },
     });
 
