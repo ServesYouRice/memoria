@@ -8,6 +8,7 @@ import {
   fetchCanvases,
   initialCanvasId,
   INBOX_NAME,
+  pickerOptions,
   outcomeMessage,
   sendClip,
   closableTabIds,
@@ -154,29 +155,47 @@ function setExisting(url, label = "Open it") {
 
 function renderCanvasOptions(canvases, chosenId) {
   const select = $("canvas");
-  const options = canvases.some((canvas) => canvas.name === INBOX_NAME)
-    ? canvases
-    : [{ id: "", name: INBOX_NAME }, ...canvases];
   select.replaceChildren(
-    ...options.map((canvas) => {
+    ...pickerOptions(canvases).map(({ id, name, label }) => {
       const option = document.createElement("option");
-      option.value = canvas.id;
-      option.textContent = canvas.name;
+      option.value = id;
+      option.textContent = label;
+      option.dataset.name = name;
+      option.dataset.shared = label === name ? "" : "shared";
       return option;
     }),
   );
   select.value = chosenId;
 }
 
+function chosenCanvas() {
+  const select = $("canvas");
+  const data = select.selectedOptions[0]?.dataset;
+  return {
+    lastCanvasId: select.value,
+    lastCanvasName: data?.name || INBOX_NAME,
+    lastCanvasShared: data?.shared === "shared",
+  };
+}
+
 async function loadCanvases() {
-  const { lastCanvasId } = await ext.storage.local.get("lastCanvasId");
-  let canvases = [];
+  const { lastCanvasId, lastCanvasShared } = await ext.storage.local.get([
+    "lastCanvasId",
+    "lastCanvasShared",
+  ]);
+  let canvases;
   try {
     canvases = await fetchCanvases(settings);
   } catch {
     // Saving still works: the server picks the Inbox when no canvas is sent.
+    renderCanvasOptions([], "");
+    return;
   }
-  renderCanvasOptions(canvases, initialCanvasId(canvases, lastCanvasId));
+  const chosen = initialCanvasId(canvases, lastCanvasId, lastCanvasShared);
+  renderCanvasOptions(canvases, chosen);
+  // The right-click menu saves to the stored choice: keep it in step.
+  if (lastCanvasId && chosen !== lastCanvasId)
+    await ext.storage.local.set(chosenCanvas());
 }
 
 // The page's selected text, read only when the person clicks save. The
@@ -244,7 +263,7 @@ async function savePage() {
   setExisting(null);
   try {
     const select = $("canvas");
-    const canvasName = select.selectedOptions[0]?.textContent || INBOX_NAME;
+    const canvasName = chosenCanvas().lastCanvasName;
     const page = {
       url: currentTab.url,
       title: currentTab.title,
@@ -490,13 +509,10 @@ async function start() {
   $("save-page").addEventListener("click", savePage);
   $("show-tabs").addEventListener("click", () => void showTabs());
   $("show-page").addEventListener("click", () => void showPage());
-  $("canvas").addEventListener("change", (event) => {
-    const select = event.target;
-    void ext.storage.local.set({
-      lastCanvasId: select.value,
-      lastCanvasName: select.selectedOptions[0]?.textContent || INBOX_NAME,
-    });
-  });
+  $("canvas").addEventListener(
+    "change",
+    () => void ext.storage.local.set(chosenCanvas()),
+  );
   $("open-existing").addEventListener("click", () => {
     if (existingUrl) void ext.tabs.create({ url: existingUrl, active: true });
   });

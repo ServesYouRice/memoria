@@ -361,7 +361,7 @@ describe("single-page save helpers (IMP-093)", () => {
       { id: "b", name: "Inbox" },
     ];
     expect(initialCanvasId(canvases, "a")).toBe("a");
-    expect(initialCanvasId(canvases, "gone")).toBe("b");
+    expect(initialCanvasId(canvases, "gone")).toBe("");
     expect(initialCanvasId([{ id: "a", name: "Trip" }], undefined)).toBe("");
   });
 

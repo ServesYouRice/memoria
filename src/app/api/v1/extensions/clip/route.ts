@@ -20,7 +20,10 @@ import {
   findExistingLinks,
   normalizeLinkUrl,
 } from "@/lib/services/duplicates";
-import { privateInboxForCapture } from "@/lib/services/inbox-destination";
+import {
+  assertLockedInboxPrivate,
+  privateInboxForCapture,
+} from "@/lib/services/inbox-destination";
 
 export const POST = withApiHandler(
   withValidation(
@@ -93,6 +96,7 @@ export const POST = withApiHandler(
       // Note: We random position avoid stacking if possible but random is fine for MVC
       const item = await prisma.$transaction(async (tx) => {
         await lockCanvasForMutation(tx, targetCanvasId);
+        if (!canvasId) await assertLockedInboxPrivate(tx, targetCanvasId);
         await assertCanvasItemCapacity(tx, targetCanvasId);
         const created = await tx.canvasItem.create({
           data: {

@@ -513,6 +513,8 @@ export async function createCanvasItemWrite(input: {
   summary: string;
   rung?: number;
   actionKind?: AgentActionKind;
+  /** Refuses the write under the canvas lock, before anything is stored. */
+  assertLocked?: (tx: Prisma.TransactionClient) => Promise<void>;
   /** Extra writes that must commit with the item (e.g. its enrichment job). */
   afterCreate?: (
     tx: Prisma.TransactionClient,
@@ -532,6 +534,7 @@ export async function createCanvasItemWrite(input: {
   return prisma.$transaction(async (tx) => {
     await lockCanvasForMutation(tx, input.canvasId);
     await getOwnedCanvasTx(tx, input.actor.userId, input.canvasId);
+    await input.assertLocked?.(tx);
     await assertCanvasItemCapacity(tx, input.canvasId);
     const normalizedItem = input.resolvePlacement
       ? { ...validatedItem, ...(await input.resolvePlacement(tx)) }

@@ -5,7 +5,8 @@ the page you are on to Memoria; a second view saves every open tab.
 
 - **Save this page** (the popup's first view): saves the current page, with
   any text you selected on it, to the canvas you pick. The picker remembers
-  your last choice and starts on the Inbox.
+  your last choice and starts on your private Inbox. Canvases others can
+  see are marked "(shared)"; nothing goes to a shared Inbox unless you pick it.
 - **Right-click → Save to Memoria** on a page, a link or a selection, and the
   keyboard shortcut **Alt+Shift+S**, save to the last chosen canvas. The
   toolbar button shows ✓ (saved), = (already saved) or ! (failed); open the
