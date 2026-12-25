@@ -1,6 +1,6 @@
 # Memoria
 
-Memoria is a stateful Node application for visual note organization. It combines a free-form canvas with versioned canvases, sharing, comments, and real-time collaboration, and it is being hardened toward a self-host-friendly production model. Templates and canvas duplication are implemented but disabled for this release.
+Memoria is a stateful Node application for visual note organization. It combines a free-form canvas (notes, links, pictures, PDFs, drawings and polls) with versioned canvases, templates, canvas duplication, sharing, comments, real-time collaboration, and editing while offline. AI features and connected agents are optional, and AI can run on a person's own key. Off unless you switch them on: full copies of saved pages (`PAGE_CAPTURE`) and fetching video transcripts (`VIDEO_TRANSCRIPT_FETCH`).
 
 ## Production Model
 
@@ -144,10 +144,10 @@ Current limits:
 
 ## Stack
 
-- Next.js 16.3.1
+- Next.js 16
 - TypeScript
 - Prisma + PostgreSQL
-- Better Auth exact-pinned to `1.7.14` (with `@better-auth/passkey`): Argon2 credentials, passkeys, and authenticator-app two-factor on database sessions
+- Better Auth exact-pinned in `package.json` (with `@better-auth/passkey`): Argon2 credentials, passkeys, and authenticator-app two-factor on database sessions
 - Redis + ioredis
 - TanStack Query
 - Konva / react-konva

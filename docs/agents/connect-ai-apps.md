@@ -1,8 +1,9 @@
 # Connect AI apps to Memoria
 
 **Agents suggest, you approve.** An AI app you connect can read your
-canvases and propose changes, but nothing moves until you approve it, and
-you can undo any change afterwards.
+canvases and propose changes, and they wait until you approve them. Only an
+app you allow to "also edit without asking" changes items directly. You can
+undo any change afterwards.
 
 Memoria has one connection point for AI assistants and agents:
 
@@ -12,8 +13,9 @@ https://<your-memoria-address>/api/agent/v1/mcp
 
 It speaks MCP (the standard plug assistants use to work inside other apps)
 and asks the app to sign in with your Memoria account. You choose which boards
-the app may use. By default it can read, save to your Inbox, comment and
-suggest changes. Suggestions wait for your approval in **Settings → Agent
+the app may use and what it may do there: read only (the first choice), read
+and add (also save to your Inbox, comment and suggest changes), or also edit
+without asking. Suggestions wait for your approval in **Settings → Agent
 control center**, where you can also undo any change or turn an app's access
 off.
 
