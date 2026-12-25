@@ -117,6 +117,9 @@ for (const colorScheme of ["light", "dark"] as const) {
 
     for (const width of BAR_WIDTHS) {
       await page.setViewportSize({ width, height: 800 });
+      // Move the pointer off the bar so a tooltip from the last click does
+      // not count as covering a tool.
+      await page.mouse.move(0, 400);
       await expect(bar).toBeVisible();
       // Let the compact switch and the view controls settle.
       await expect
