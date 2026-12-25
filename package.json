@@ -54,6 +54,7 @@
     "maintenance:enqueue-retention": "tsx scripts/enqueue-retention.ts",
     "maintenance:enqueue-weekly-recap": "tsx scripts/enqueue-weekly-recap.ts",
     "invite": "node scripts/start-invite.mjs",
+    "uploads:recompute-quota": "node scripts/start-recompute-upload-quota.mjs",
     "backup:check": "bash scripts/check-backup-freshness.sh",
     "audit": "pnpm audit --audit-level=moderate",
     "check-bundle": "node scripts/check-bundle-size.mjs",

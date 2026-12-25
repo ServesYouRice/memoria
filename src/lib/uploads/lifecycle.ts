@@ -101,7 +101,10 @@ export async function activateUploadAsset(
   return prisma.uploadAsset.findUniqueOrThrow({ where: { id: assetId } });
 }
 
-/** PENDING -> FAILED with its quota released; anything else is left alone. */
+/**
+ * PENDING -> FAILED with its quota released; anything else is left alone.
+ * Returns the asset this call failed, or null.
+ */
 async function failPendingReservation(
   tx: Tx,
   assetId: string,
@@ -110,9 +113,9 @@ async function failPendingReservation(
   const [locked] = await tx.$queryRaw<
     Array<{ id: string }>
   >`SELECT "id" FROM "UploadAsset" WHERE "id" = ${assetId} FOR UPDATE`;
-  if (!locked) return;
+  if (!locked) return null;
   const asset = await tx.uploadAsset.findUnique({ where: { id: assetId } });
-  if (!asset || asset.status !== UploadAssetStatus.PENDING) return;
+  if (!asset || asset.status !== UploadAssetStatus.PENDING) return null;
   await tx.uploadAsset.update({
     where: { id: assetId },
     data: {
@@ -120,13 +123,8 @@ async function failPendingReservation(
       lastError: safeError.slice(0, 500),
     },
   });
-  await tx.uploadQuota.update({
-    where: { userId: asset.userId },
-    data: {
-      assetCount: { decrement: 1 },
-      totalBytes: { decrement: BigInt(asset.size) },
-    },
-  });
+  await releaseAssetQuota(tx, asset);
+  return asset;
 }
 
 export async function failUploadReservation(
@@ -174,6 +172,61 @@ export async function compensateWrittenUpload(
       },
     });
   });
+}
+
+/** How long an upload may stay PENDING before it counts as interrupted. */
+export const STALE_PENDING_UPLOAD_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Gives back the quota of uploads a crash left PENDING, `limit` at a time:
+ * each becomes FAILED and whatever was written for it is queued for deletion.
+ * No request lasts this long; a copy or page capture whose job may still run
+ * is left to that job. Direct uploads normally expire by their own job, long
+ * before. Safe to repeat: a file that is no longer PENDING is skipped.
+ * Returns how many files it looked at.
+ */
+export async function failStalePendingUploads(
+  prisma: PrismaClient,
+  limit: number,
+  now = new Date(),
+) {
+  const cutoff = new Date(now.getTime() - STALE_PENDING_UPLOAD_MS);
+  const stale = await prisma.$queryRaw<Array<{ id: string }>>`
+    SELECT asset."id" FROM "UploadAsset" asset
+    WHERE asset."status" = 'PENDING' AND asset."createdAt" < ${cutoff}
+      AND NOT EXISTS (
+        SELECT 1 FROM "OutboxJob" job
+        WHERE job."status" IN ('PENDING', 'RUNNING')
+          AND (
+            job."dedupeKey" = 'upload.copy:' || asset."id"
+            OR (
+              job."type" = 'link.capture'
+              AND job."payload"->>'captureId' = split_part(asset."storageKey", '/', 2)
+            )
+          )
+      )
+    ORDER BY asset."createdAt" ASC
+    LIMIT ${limit}
+  `;
+  for (const { id } of stale) {
+    await prisma.$transaction(async (tx) => {
+      const asset = await failPendingReservation(tx, id, "upload_interrupted");
+      if (!asset) return;
+      await enqueueOutboxJob(tx, {
+        type: "upload.delete",
+        dedupeKey: `upload.delete.interrupted:${id}`,
+        payload: {
+          assetId: id,
+          userId: asset.userId,
+          storageMode: asset.storageMode,
+          storageKey: asset.storageKey,
+          size: asset.size,
+          quotaCharged: false,
+        },
+      });
+    });
+  }
+  return stale.length;
 }
 
 /**

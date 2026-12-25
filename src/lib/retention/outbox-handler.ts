@@ -14,6 +14,7 @@ import {
   workspaceCheckpointRetention,
 } from "@/lib/policy/launch-limits";
 import { releasePdfUploadsOf } from "@/lib/pdf/pdf-items";
+import { failStalePendingUploads } from "@/lib/uploads/lifecycle";
 
 /** Rows one retention DELETE may remove; each runs as its own statement. */
 export const RETENTION_BATCH_SIZE = 500;
@@ -140,6 +141,9 @@ export function createTrashRetentionHandler(
   };
 }
 
+/** Interrupted uploads one batch gives up on; each is its own transaction. */
+export const STALE_UPLOAD_BATCH_SIZE = 50;
+
 /** Canvases one trash sweep batch purges; each is its own transaction. */
 export const CANVAS_PURGE_BATCH_SIZE = 20;
 
@@ -232,6 +236,14 @@ export function createMaintenanceRetentionHandler(
       deadlineAt,
       signal: context?.signal,
     });
+    const uploadsRemain = await runBatchedRetention(
+      () => failStalePendingUploads(prisma, STALE_UPLOAD_BATCH_SIZE),
+      {
+        batchSize: STALE_UPLOAD_BATCH_SIZE,
+        deadlineAt,
+        signal: context?.signal,
+      },
+    );
     const outboxCutoff = new Date(
       Date.now() - COMPLETED_OUTBOX_RETENTION_DAYS * 86_400_000,
     );
@@ -249,6 +261,7 @@ export function createMaintenanceRetentionHandler(
       candidatesRemain ||
       checkpointsRemain ||
       signInRemain ||
+      uploadsRemain ||
       outboxRemain
     ) {
       await enqueueContinuation(prisma, job);
