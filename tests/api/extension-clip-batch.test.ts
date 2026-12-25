@@ -22,6 +22,7 @@ const mocks = vi.hoisted(() => ({
   enqueueLinkEnrichment: vi.fn(async () => 0),
   state: {
     canvases: [] as Array<{ id: string; userId: string; name: string }>,
+    inboxCanvasId: null as string | null,
     liveItems: 0,
     items: [] as Array<Record<string, unknown> & { id: string }>,
     batches: [] as Batch[],
@@ -99,14 +100,44 @@ vi.mock("@/lib/db", () => {
         },
       ),
     },
+    // The recorded Inbox (IMP-162); every canvas here is private.
+    user: {
+      findUnique: vi.fn(async () => ({
+        inboxCanvasId: state.inboxCanvasId,
+      })),
+      updateMany: vi.fn(
+        async ({ data }: { data: { inboxCanvasId: string } }) => {
+          state.inboxCanvasId = data.inboxCanvasId;
+          return { count: 1 };
+        },
+      ),
+    },
     canvas: {
       findFirst: vi.fn(
-        async ({ where }: { where: { userId: string; name: string } }) =>
+        async ({
+          where,
+        }: {
+          where: { id?: string; userId: string; name?: string };
+        }) =>
           state.canvases.find(
             (canvas) =>
-              canvas.userId === where.userId && canvas.name === where.name,
+              canvas.userId === where.userId &&
+              (where.id === undefined || canvas.id === where.id) &&
+              (where.name === undefined || canvas.name === where.name),
           ) ?? null,
       ),
+      findMany: vi.fn(
+        async ({ where }: { where: { userId: string; name: string } }) =>
+          state.canvases.filter(
+            (canvas) =>
+              canvas.userId === where.userId && canvas.name === where.name,
+          ),
+      ),
+      findUnique: vi.fn(async () => ({
+        isPublic: false,
+        shareToken: null,
+        _count: { shares: 0, embeds: 0, shareInvitations: 0 },
+      })),
       count: vi.fn(async () => state.canvases.length),
       create: vi.fn(
         async ({ data }: { data: { userId: string; name: string } }) => {
@@ -198,6 +229,7 @@ function links(count: number) {
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.state.canvases = [];
+  mocks.state.inboxCanvasId = null;
   mocks.state.items = [];
   mocks.state.batches = [];
   mocks.state.liveItems = 0;

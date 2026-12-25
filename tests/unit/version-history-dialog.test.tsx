@@ -163,7 +163,32 @@ describe("VersionHistoryDialog", () => {
       expect(hooks.restore).toHaveBeenCalledWith({
         canvasId: "canvas-1",
         versionId: "v-manual",
+        keepCurrent: true,
       }),
+    );
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+  });
+
+  it("offers restoring without saving only after a full history stops it (IMP-160)", async () => {
+    const full = Object.assign(new Error("Version history is full."), {
+      code: "version-history-full",
+    });
+    hooks.restore.mockRejectedValueOnce(full).mockResolvedValueOnce({});
+    const onClose = renderDialog(true);
+    fireEvent.click(
+      screen.getByRole("button", { name: "Restore this version" }),
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Restore" }));
+    const discard = await screen.findByRole("button", {
+      name: "Restore without saving",
+    });
+    expect(screen.getByText(/Version history is full\./)).toBeTruthy();
+    expect(onClose).not.toHaveBeenCalled();
+    fireEvent.click(discard);
+    await waitFor(() =>
+      expect(hooks.restore).toHaveBeenLastCalledWith(
+        expect.objectContaining({ keepCurrent: false }),
+      ),
     );
     await waitFor(() => expect(onClose).toHaveBeenCalled());
   });
@@ -219,6 +244,34 @@ describe("VersionHistoryDialog", () => {
       expect((confirm as HTMLButtonElement).disabled).toBe(true),
     );
     finish();
+  });
+
+  it("says when the canvas is too large for new versions (IMP-172)", () => {
+    hooks.useCanvasVersionHistory.mockReturnValue({
+      data: {
+        pages: [
+          {
+            versions,
+            pagination: { hasMore: false },
+            coverage: {
+              lastCapturedAt: null,
+              estimatedBytes: 10 * 1024 * 1024,
+              limitBytes: 8 * 1024 * 1024,
+              tooLarge: true,
+            },
+          },
+        ],
+      },
+      isLoading: false,
+      error: null,
+      hasNextPage: false,
+      isFetchingNextPage: false,
+      fetchNextPage: vi.fn(),
+    });
+    renderDialog(true);
+    expect(
+      screen.getByText(/New versions are not being saved/).textContent,
+    ).toContain("about 10 MB, over the 8 MB");
   });
 
   it("offers viewers the preview but no restore or save", () => {

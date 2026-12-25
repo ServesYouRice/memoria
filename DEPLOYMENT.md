@@ -51,35 +51,55 @@ write rows but cannot create, change or drop tables. The cluster must create
 
 ## Release
 
-1. Commit and push the change to `main` after `pnpm gate` passes (and the
-   `build`, `integration`, `e2e` stages the change calls for, see AGENTS.md).
-2. From a clean checkout of that commit run `pnpm release` (dry run: `pnpm
-   audit`, image build, Trivy). A high or critical finding stops it. The
-   image is built for `linux/amd64`, the server's platform, also on an
-   Apple-silicon Mac.
-3. With the owner's go-ahead run `pnpm release --push`. It prints
-   `Released commit <sha> as ghcr.io/servesyourice/memoria@sha256:<digest>`.
-4. Sign that digest with the release key: in `infra`, run
-   `bootstrap/sign-release.sh` as its README says ("How a release lands").
-   The infra pull-request check refuses an unsigned digest.
-5. In `infra`, put the digest and the full commit into
-   `apps/memoria/staging/release/kustomization.yaml` and commit
-   `memoria staging: <sha[:12]>`. On the first release also remove
-   `suspend: true` from `apps/memoria/flux.yaml`.
+1. Merge the change to `main` after `pnpm gate` passes (and the `build`,
+   `integration`, `e2e` stages the change calls for, see AGENTS.md).
+2. GitHub builds the release
+   ([release-build.yml](.github/workflows/release-build.yml)): every gate
+   stage but `perf`, `pnpm release` without `--push` (`pnpm audit`, image
+   build, Trivy), and the browser tests on that image. A failure or a fixable
+   high or critical finding stops it. Changes to documents alone build nothing.
+3. When everything has passed it uploads the image to
+   `ghcr.io/servesyourice/memoria` with two tags on one digest:
+   `main-<commit time, UTC>-<commit>` and `checked-<commit>`. An uploaded
+   image is never replaced. Nothing is signed.
+4. If no build started, or one failed for a reason outside the code: on
+   GitHub, Actions, "Release build", "Run workflow" on `main`.
+5. In `infra`, the staging pin moves to the newest `main-` image: by itself
+   once the image automation for memoria is switched on there, before that
+   through a pull request to `apps/memoria/staging/release/kustomization.yaml`.
+   The image carries its own commit (label and `SENTRY_RELEASE`), so the digest
+   is all that changes.
 6. Flux runs the migration Job, then rolls the Deployments
    (`maxUnavailable: 0`). A failed migration leaves the old release running.
 7. Check staging: `pnpm smoke` with `AUTH_URL` set to the staging host and
    `OPERATIONS_BASE_URL=http://127.0.0.1:3000` through
    `kubectl -n memoria-staging port-forward deploy/memoria 3000` (the ingress
    hides `/api/ready` on purpose). Open a canvas in two browsers and edit.
-8. Promote by copying the two values to
-   `apps/memoria/production/release/kustomization.yaml`.
+8. Promote by copying the digest to
+   `apps/memoria/production/release/kustomization.yaml`. That needs the
+   `checked-<commit>` tag on the same digest.
+
+Without GitHub: from a clean checkout of the commit run `pnpm release` (a dry
+run) and, with the owner's go-ahead, `pnpm release --push`, which prints the
+digest. It runs no tests, so run the gate first. The image is built for
+`linux/amd64`, the server's platform, also on an Apple-silicon Mac. Such an
+image has no `main-` tag, so its digest is pinned by a pull request, signed as
+the README of `infra` says.
 
 ## Database changes: expand, then contract
 
 During a rollout the old and new release run side by side, and the migration
 has already run. So every migration must work with the release before it.
 `pnpm check-migrations` (part of `pnpm gate`) enforces this.
+
+Readiness checks the finished migrations bundled in the running image under
+`prisma/migrations`. Keep that directory immutable and release-specific. An
+unfinished or failed *newer* expand migration does not remove a compatible
+older image from traffic; the newer image stays unready until all its required
+migrations finish. Database and Valkey failures still remove traffic. Migration
+Job success remains a separate rollout prerequisite; readiness is not permission
+to bypass it. A release predating this readiness policy needs this fix deployed
+before relying on this behavior.
 
 - **Expand (any release):** add tables, nullable columns, columns with a
   default, indexes. The old release ignores them.
@@ -95,7 +115,10 @@ has already run. So every migration must work with the release before it.
 
 Revert the release commit in `infra`; Flux rolls back the pods. The schema is
 not rolled back, which the expand/contract rule makes safe. A bad contract
-migration is the one case that needs a restore.
+migration may require a restore when it removed or rewrote data needed by the
+older release; an expand migration that damaged data can require one too. Do
+not roll back an incompatible image against that schema. Restore into isolation,
+verify it, and follow the recovery runbook before switching traffic.
 
 ## Restore
 

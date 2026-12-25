@@ -133,6 +133,8 @@ const envSchema = z
     // IMP-151: the browser reads these at request time (root layout), so one
     // image serves every environment. Browser Sentry stays off unless set.
     SENTRY_BROWSER_DSN: optionalUrl,
+    // IMP-179: browser session replay is its own choice, off unless "true".
+    SENTRY_BROWSER_REPLAY: z.enum(["true", "false"]).optional(),
     SENTRY_ENVIRONMENT: optionalString,
     SENTRY_RELEASE: optionalString,
     // IMP-151: OTLP/HTTP traces and metrics; off unless an endpoint is set.
@@ -167,6 +169,12 @@ const envSchema = z
     SENDGRID_API_URL: optionalUrl,
     RESEND_API_KEY: optionalString,
     MODEL_CREDENTIAL_ENCRYPTION_KEY: optionalString,
+    // IMP-165: the version new payloads are written with, and earlier keys
+    // kept for reading only ("v1:key,v2:key"); see lib/agents/crypto.ts.
+    MODEL_CREDENTIAL_ENCRYPTION_KEY_VERSION: emptyToUndefined(
+      z.string().regex(/^v[1-9][0-9]{0,3}$/),
+    ),
+    MODEL_CREDENTIAL_PREVIOUS_KEYS: optionalString,
     UPLOAD_STORAGE: z.enum(["local", "s3"]).default("local"),
     // IMP-100: where local uploads live. Setting it is what allows local
     // uploads in production (the small set-up, one app replica).
@@ -373,6 +381,35 @@ const envSchema = z
         message:
           "MODEL_CREDENTIAL_ENCRYPTION_KEY must be distinct from AUTH_SECRET.",
       });
+    }
+
+    // IMP-165: earlier keys are kept to read existing records; each entry is
+    // "<version>:<key>" with a version other than the current one.
+    if (data.MODEL_CREDENTIAL_PREVIOUS_KEYS) {
+      const current = data.MODEL_CREDENTIAL_ENCRYPTION_KEY_VERSION ?? "v1";
+      const seen = new Set<string>();
+      for (const entry of data.MODEL_CREDENTIAL_PREVIOUS_KEYS.split(",")) {
+        const trimmed = entry.trim();
+        if (!trimmed) continue;
+        const separator = trimmed.indexOf(":");
+        const version = separator > 0 ? trimmed.slice(0, separator) : "";
+        const key = separator > 0 ? trimmed.slice(separator + 1) : "";
+        const valid =
+          /^v[1-9][0-9]{0,3}$/.test(version) &&
+          version !== current &&
+          !seen.has(version) &&
+          key.length >= (validateProductionRuntime ? 32 : 1);
+        seen.add(version);
+        if (!valid) {
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            path: ["MODEL_CREDENTIAL_PREVIOUS_KEYS"],
+            message:
+              "MODEL_CREDENTIAL_PREVIOUS_KEYS entries must be distinct <version>:<key> pairs other than the current version, with keys of at least 32 characters in production.",
+          });
+          break;
+        }
+      }
     }
 
     if (

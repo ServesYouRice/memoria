@@ -14,13 +14,22 @@ complete compressed archive, and the download response repeats it in
 `X-Content-SHA256` and the `Digest` header.
 
 The manifest declares the scopes and exclusions below. Records are emitted in
-stable id order and paged in batches of 100 so cancellation can be observed
-between pages.
+stable id order, ten to a page; version metadata is fetched
+without snapshots. Snapshot JSON is sliced by PostgreSQL into 256 Ki-character
+chunks (at most 1 MiB of UTF-8) before it reaches the worker and is streamed
+into the same version record, preserving format 2. Cancellation is checked
+between pages, snapshot chunks and upload chunks. A complete snapshot is never
+loaded into the worker heap. PostgreSQL still serializes JSON for each slice;
+measure database CPU and latency with large histories before raising concurrency.
 
 Included record types:
 
 - `profile`
 - `workspace`, `canvas`, `canvasItem`, and `canvasVersion`
+- `itemPlacement` and `itemConnection`: layouts and labeled links whose canvas
+  and referenced items are all owned by the account, including trash
+- `itemReminder`: the account's own reminders, including fired and cancelled
+  reminders; other people's private reminders are excluded
 - `itemPageCopy`: the saved readable text of a link's page, with the address
   that was read, when it was read and any web-archive link (IMP-094); for a
   PDF card, the text read from its file, whose address is the upload path
@@ -50,6 +59,24 @@ operator profile; invalid values fall back to the documented defaults. The
 worker fails closed when either meter is exceeded, cleans up partial private
 objects, and records a terminal failed export rather than silently truncating
 the archive.
+
+For history larger than the hosted single-file budget, an operator can fulfill
+the same durable export request from a trusted checkout with the installed
+dependencies and database/object-storage credentials:
+
+```sh
+pnpm exec tsx scripts/export-account.ts <export-id> <private-output-directory>
+```
+
+This writes a complete format-2 archive in a new private subdirectory (file mode
+0600) and prints its path, byte size and SHA-256. It lifts total size meters only;
+the same ownership filters, bounded reads, cancellation checks and checksums
+apply. Allow disk space for the full compressed archive, monitor worker RSS and
+database load, and transfer it privately after verifying the requester owns that
+export request. The command does not install the file into the hosted download
+endpoint or change export status. It removes partial output on failure; the
+operator must remove successful output after delivery. Do not raise the shared
+worker's size limits to fulfill a single large request.
 
 An export expires 24 hours after it is requested: `expiresAt` is set when
 the job is queued, Settings shows it, and the download route refuses an

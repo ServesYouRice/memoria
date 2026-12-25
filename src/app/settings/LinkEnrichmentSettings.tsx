@@ -22,7 +22,11 @@ const ENDPOINT = "/api/v1/ai/link-enrichment";
 
 interface LinkEnrichmentPayload {
   autoEnrichLinks: boolean;
+  /** Saved links go to the AI provider (IMP-170); off until chosen. */
+  aiEnrichLinks?: boolean;
   aiConfigured: boolean;
+  aiProvider?: string | null;
+  aiSource?: "user" | "server" | string | null;
   webArchiveAvailable?: boolean;
   webArchiveLookup?: boolean;
   taggingRules?: string;
@@ -31,11 +35,23 @@ interface LinkEnrichmentPayload {
 type LinkSettingsChange = Partial<
   Pick<
     LinkEnrichmentPayload,
-    "autoEnrichLinks" | "webArchiveLookup" | "taggingRules"
+    "autoEnrichLinks" | "aiEnrichLinks" | "webArchiveLookup" | "taggingRules"
   >
 >;
 
-/** Settings switch for naming, tagging and summarizing saved links. */
+/** Where AI requests would go, in plain words (IMP-170). */
+function aiDestination(data: LinkEnrichmentPayload) {
+  const name = data.aiProvider ? ` (${data.aiProvider})` : "";
+  return data.aiSource === "server"
+    ? `this Memoria's AI provider${name}`
+    : `your AI provider${name}`;
+}
+
+/**
+ * Settings switches for saved links: keeping the page's own details and text,
+ * and, as a separate choice, sending links to AI for a title, tags and a
+ * summary (IMP-170).
+ */
 export function LinkEnrichmentSettings() {
   const [data, setData] = useState<LinkEnrichmentPayload | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
@@ -92,13 +108,8 @@ export function LinkEnrichmentSettings() {
     <Stack spacing={1} sx={{ mt: 2 }}>
       <ListItem component="div" disablePadding sx={{ px: 1, gap: 2 }}>
         <ListItemText
-          primary="Name, tag and explain saved links"
-          secondary={
-            (data.aiConfigured
-              ? "Links you save from the extension, your phone or an agent get a clear title, a few tags and a two-line summary."
-              : "Links you save get the page's own title and description. Add an AI provider above for tags and a summary too.") +
-            " Memoria also keeps a copy of each page's text, so you can still read and search it if the site changes."
-          }
+          primary="Keep page details and text"
+          secondary="Links you save get the page's own title, description and picture. Memoria keeps a copy of the page's text, so you can still read and search it if the site changes. Nothing here goes to AI."
         />
         <Switch
           checked={data.autoEnrichLinks}
@@ -107,7 +118,32 @@ export function LinkEnrichmentSettings() {
             void toggle({ autoEnrichLinks: event.target.checked })
           }
           slotProps={{
-            input: { "aria-label": "Name, tag and explain saved links" },
+            input: { "aria-label": "Keep page details and text" },
+          }}
+        />
+      </ListItem>
+      <ListItem component="div" disablePadding sx={{ px: 1, gap: 2 }}>
+        <ListItemText
+          primary="Title, tag and summarize links with AI"
+          secondary={
+            data.aiConfigured
+              ? `Off until you turn it on. Sends each saved link's address, title, description and page text to ${aiDestination(data)} for a clear title, a few tags, a two-line summary and finding similar links. Titles and tags you set yourself are kept.`
+              : "Add an AI provider above first. Until then, nothing about your links goes to AI."
+          }
+          sx={{ overflowWrap: "anywhere" }}
+        />
+        <Switch
+          checked={Boolean(data.aiEnrichLinks)}
+          disabled={
+            saving ||
+            !data.autoEnrichLinks ||
+            (!data.aiConfigured && !data.aiEnrichLinks)
+          }
+          onChange={(event) =>
+            void toggle({ aiEnrichLinks: event.target.checked })
+          }
+          slotProps={{
+            input: { "aria-label": "Title, tag and summarize links with AI" },
           }}
         />
       </ListItem>

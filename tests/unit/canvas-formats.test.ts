@@ -1,4 +1,8 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+
+// exportToJSON reads poll results from the API (IMP-159 tests).
+const fetchMock = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/api/fetch-client", () => ({ apiFetch: fetchMock }));
 import { ItemType, type CanvasItem } from "@/types/canvas";
 import { planJsonCanvas, toJsonCanvas } from "@/lib/canvas-formats/json-canvas";
 import { planExcalidraw } from "@/lib/canvas-formats/excalidraw";
@@ -363,5 +367,112 @@ describe("Excalidraw import (IMP-096)", () => {
     expect(
       (rows[0]!.content.paths as Array<{ points: number[] }>)[0]!.points,
     ).toHaveLength(2000);
+  });
+});
+
+describe("Memoria JSON backup import (IMP-159)", () => {
+  async function exported(items: CanvasItem[]) {
+    const { exportToJSON } = await import("@/lib/export/export-utils");
+    return exportToJSON("canvas-1", "Trip", items);
+  }
+
+  const mixed = [
+    ...board,
+    item(
+      "far",
+      ItemType.NOTE,
+      { text: "<p>Far away</p>", plainText: "Far away" },
+      { positionX: 90_000, positionY: -40_000, zIndex: 5 },
+    ),
+    item(
+      "poll",
+      ItemType.POLL,
+      {
+        question: "Hotel or camping?",
+        options: [
+          { id: "a", text: "Hotel" },
+          { id: "b", text: "Camping" },
+        ],
+      },
+      { positionX: 1200, zIndex: 6 },
+    ),
+    item(
+      "photo",
+      ItemType.IMAGE,
+      { url: "/api/v1/uploads/abc/file", filename: "beach.png" },
+      { zIndex: 7 },
+    ),
+  ].map((entry) =>
+    entry.id === "note" ? { ...entry, tags: ["travel"] } : entry,
+  );
+
+  it("recognizes a real export and restores content, geometry and links", async () => {
+    fetchMock.mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          polls: [
+            { itemId: "poll", counts: { a: 2 }, voters: 2, closed: false },
+          ],
+        }),
+      ),
+    );
+    const text = await exported(mixed);
+    const { format, plan } = planCanvasFile(text, "Trip.json");
+    expect(format).toBe("memoria");
+    const { rows, leftOut } = resolvePlan(plan);
+    const byKey = new Map(rows.map((row) => [row.planned.key, row]));
+
+    expect([...byKey.keys()].sort()).toEqual(
+      [
+        "arrow",
+        "far",
+        "frame",
+        "link",
+        "loose",
+        "note",
+        "poll",
+        "sketch",
+      ].sort(),
+    );
+    expect(byKey.get("far")!.planned).toMatchObject({
+      positionX: 90_000,
+      positionY: -40_000,
+      width: 200,
+      height: 100,
+    });
+    expect(byKey.get("note")!.planned.tags).toEqual(["travel"]);
+    expect(byKey.get("note")!.content.plainText).toBe("Flights");
+    expect(byKey.get("poll")!.content.question).toBe("Hotel or camping?");
+    // Fresh ids, with the arrow pointing at the new ones.
+    const arrow = byKey.get("arrow")!;
+    expect(arrow.content.startItemId).toBe(byKey.get("note")!.id);
+    expect(arrow.content.endItemId).toBe(byKey.get("link")!.id);
+    expect(byKey.get("note")!.id).not.toBe("note");
+    // What a backup cannot bring back is named.
+    expect(leftOut).toEqual({ images: 1, "poll votes": 1 });
+  });
+
+  it("rejects archives from a newer version and malformed ones", async () => {
+    const detail = (run: () => unknown) => {
+      try {
+        run();
+      } catch (error) {
+        return (error as { detail?: string }).detail;
+      }
+    };
+    const text = JSON.parse(await exported(board));
+    expect(
+      detail(() =>
+        planCanvasFile(JSON.stringify({ ...text, version: 2 }), "a.json"),
+      ),
+    ).toBe("This Memoria backup is from a newer version and cannot be opened.");
+    expect(
+      detail(() =>
+        planCanvasFile(
+          JSON.stringify({ ...text, items: [{ id: 1, type: "NOTE" }] }),
+          "a.json",
+        ),
+      ),
+    ).toBe("This Memoria backup could not be read.");
   });
 });

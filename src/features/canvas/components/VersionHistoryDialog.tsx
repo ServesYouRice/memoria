@@ -34,6 +34,7 @@ import {
   type CanvasVersion,
   type CanvasVersionKind,
 } from "@/lib/hooks/use-canvas-versions";
+import { isVersionHistoryFull } from "@/lib/versions/restore-error";
 import { canvasKeys } from "@/lib/hooks/use-canvases";
 import { canvasItemKeys } from "@/lib/hooks/use-canvas-items";
 import { format, formatDistanceToNow } from "date-fns";
@@ -59,6 +60,10 @@ function versionTitle(version: CanvasVersion) {
   return version.kind === "AUTO" ? "Automatic snapshot" : version.name;
 }
 
+function megabytes(bytes: number) {
+  return Math.max(1, Math.round(bytes / (1024 * 1024)));
+}
+
 function versionDetail(version: CanvasVersion) {
   const createdAt = new Date(version.createdAt);
   const when = `${format(createdAt, "MMM d, yyyy, h:mm a")} (${formatDistanceToNow(
@@ -79,6 +84,11 @@ export function VersionHistoryDialog({
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [restoring, setRestoring] = useState(false);
   const [pendingRestore, setPendingRestore] = useState(false);
+  // Set when the current state could not be saved first (IMP-160): the
+  // person may then restore without saving it, as a separate choice.
+  const [unsavedRestoreReason, setUnsavedRestoreReason] = useState<
+    string | null
+  >(null);
   // The confirm button stays enabled while a restore is pending; the ref
   // also covers repeat clicks that land before `restoring` re-renders.
   const restoreInFlightRef = useRef(false);
@@ -97,6 +107,7 @@ export function VersionHistoryDialog({
   const queryClient = useQueryClient();
 
   const versions = data?.pages.flatMap((page) => page.versions) ?? [];
+  const coverage = data?.pages[0]?.coverage;
   const activeId =
     selectedId && versions.some((version) => version.id === selectedId)
       ? selectedId
@@ -119,13 +130,13 @@ export function VersionHistoryDialog({
     }
   };
 
-  const handleRestore = async () => {
+  const handleRestore = async (keepCurrent = true) => {
     if (!activeId || restoring || restoreInFlightRef.current) return;
     restoreInFlightRef.current = true;
     setRestoring(true);
     setActionError(null);
     try {
-      await restoreVersion({ canvasId, versionId: activeId });
+      await restoreVersion({ canvasId, versionId: activeId, keepCurrent });
       onClose();
       // Invalidate queries to refresh canvas data instead of full page reload
       await queryClient.invalidateQueries({
@@ -133,13 +144,18 @@ export function VersionHistoryDialog({
       });
       await queryClient.invalidateQueries({ queryKey: canvasItemKeys.all });
     } catch (err) {
-      setActionError(
-        err instanceof Error ? err.message : "Failed to restore version",
-      );
+      if (keepCurrent && isVersionHistoryFull(err)) {
+        setUnsavedRestoreReason(err.message);
+      } else {
+        setActionError(
+          err instanceof Error ? err.message : "Failed to restore version",
+        );
+      }
     } finally {
       restoreInFlightRef.current = false;
       setRestoring(false);
       setPendingRestore(false);
+      if (!keepCurrent) setUnsavedRestoreReason(null);
     }
   };
 
@@ -170,6 +186,17 @@ export function VersionHistoryDialog({
             <ToggleButton value="MANUAL">Saved</ToggleButton>
             <ToggleButton value="AUTO">Automatic</ToggleButton>
           </ToggleButtonGroup>
+
+          {coverage?.tooLarge && (
+            <Alert severity="warning" sx={{ mb: 2 }}>
+              {/* History stopped, apart from edits being saved (IMP-172). */}
+              New versions are not being saved: this canvas is about{" "}
+              {megabytes(coverage.estimatedBytes)} MB, over the{" "}
+              {megabytes(coverage.limitBytes)} MB a version can hold. Your edits
+              are still saved, and earlier versions stay here. Remove or move
+              large items to resume.
+            </Alert>
+          )}
 
           {actionError && (
             <Alert severity="error" sx={{ mb: 2 }}>
@@ -303,11 +330,19 @@ export function VersionHistoryDialog({
       <ConfirmDialog
         open={pendingRestore}
         title="Restore canvas version?"
-        message="The current canvas state will be replaced by this saved version."
+        message="The canvas will change to this version. Its current state is saved as a version first, so you can undo this."
         confirmLabel="Restore"
-        destructive
         onClose={() => setPendingRestore(false)}
-        onConfirm={handleRestore}
+        onConfirm={() => handleRestore()}
+      />
+      <ConfirmDialog
+        open={Boolean(unsavedRestoreReason)}
+        title="Restore without saving?"
+        message={`${unsavedRestoreReason ?? ""} If you go on, the current state is lost.`}
+        confirmLabel="Restore without saving"
+        destructive
+        onClose={() => setUnsavedRestoreReason(null)}
+        onConfirm={() => handleRestore(false)}
       />
     </>
   );

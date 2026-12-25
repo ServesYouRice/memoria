@@ -16,6 +16,10 @@ vi.mock("@/lib/api/api-key-auth", () => ({
   checkApiKeyRateLimit: mocks.checkApiKeyRateLimit,
   getApiKeyRateLimitHeaders: () => ({ "X-RateLimit-Limit": "60" }),
 }));
+// The recorded Inbox (IMP-162); the resolver has its own tests.
+vi.mock("@/lib/services/inbox-destination", () => ({
+  findInbox: async () => ({ id: "c1", name: "Inbox", audience: "private" }),
+}));
 vi.mock("@/lib/db", () => ({
   prisma: { canvas: { findMany: mocks.findMany } },
 }));

@@ -98,7 +98,7 @@ const FORMAT_OPTIONS: {
   {
     value: "json",
     label: "JSON (Backup)",
-    hint: "Full lossless backup you can re-import anytime",
+    hint: "Backup to open again in Memoria, without images or PDFs",
     ext: ".json",
     icon: <Code fontSize="small" />,
   },
@@ -351,6 +351,14 @@ export function ExportDialog({
             {canvasLeftOut
               ? `Notes, text, links, frames and arrows between items are kept. The format cannot hold: ${canvasLeftOut}.`
               : "Everything on this canvas fits in the file."}
+          </Alert>
+        )}
+        {format === "json" && (
+          <Alert severity="info" sx={{ mt: 2 }}>
+            {/* What a Memoria backup restores (IMP-159). */}
+            Open this file from the dashboard to get a new canvas with every
+            item, tag, arrow and poll question. Images, PDFs and poll votes are
+            not included.
           </Alert>
         )}
       </DialogContent>

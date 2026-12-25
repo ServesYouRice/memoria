@@ -178,4 +178,122 @@ describe("opening canvas files (IMP-096)", () => {
     expect(empty.status).toBe(400);
     expect(await prisma.canvas.count({ where: { userId: user.id } })).toBe(0);
   });
+
+  it("restores a Memoria JSON backup into a fresh account (IMP-159)", async () => {
+    const owner = await signIn();
+    const source = await prisma.canvas.create({
+      data: { name: "Source", userId: owner.id },
+    });
+    const make = (data: {
+      type: "NOTE" | "BOOKMARK" | "ARROW" | "IMAGE" | "POLL";
+      positionX: number;
+      positionY: number;
+      content: object;
+      tags?: string[];
+      zIndex?: number;
+    }) =>
+      prisma.canvasItem.create({
+        data: {
+          canvasId: source.id,
+          width: 200,
+          height: 100,
+          createdById: owner.id,
+          ...data,
+        },
+      });
+    const note = await make({
+      type: "NOTE",
+      positionX: 0,
+      positionY: 0,
+      content: { text: "<p>Flights</p>", plainText: "Flights" },
+      tags: ["travel"],
+      zIndex: 1,
+    });
+    const far = await make({
+      type: "BOOKMARK",
+      positionX: 80_000,
+      positionY: -30_000,
+      content: { url: "https://example.com/hotel", title: "Hotel" },
+      zIndex: 2,
+    });
+    await make({
+      type: "ARROW",
+      positionX: 0,
+      positionY: 0,
+      content: { startItemId: note.id, endItemId: far.id },
+      zIndex: 0,
+    });
+    await make({
+      type: "IMAGE",
+      positionX: 10,
+      positionY: 10,
+      content: { url: "/api/v1/uploads/x/file", filename: "beach.png" },
+    });
+    await make({
+      type: "POLL",
+      positionX: 400,
+      positionY: 0,
+      content: {
+        question: "Hotel or camping?",
+        options: [
+          { id: "a", text: "Hotel" },
+          { id: "b", text: "Camping" },
+        ],
+      },
+    });
+    const items = await prisma.canvasItem.findMany({
+      where: { canvasId: source.id },
+    });
+    // The same shape exportToJSON writes.
+    const backup = JSON.stringify({
+      version: 1,
+      canvasId: source.id,
+      name: "Source",
+      exportedAt: new Date().toISOString(),
+      items,
+      links: [],
+      polls: [],
+    });
+
+    const reader = await signIn();
+    const response = await upload(backup, "Source.json");
+    expect(response.status).toBe(201);
+    const result = await response.json();
+    expect(result).toMatchObject({ format: "memoria", itemCount: 4 });
+    expect(result.leftOut).toEqual({ images: 1 });
+
+    const restored = await prisma.canvas.findUniqueOrThrow({
+      where: { id: result.canvasId },
+      include: { items: true },
+    });
+    expect(restored.userId).toBe(reader.id);
+    const byType = (type: string) =>
+      restored.items.filter((entry) => entry.type === type);
+    expect(byType("NOTE")[0]).toMatchObject({ tags: ["travel"] });
+    expect(byType("BOOKMARK")[0]).toMatchObject({
+      positionX: 80_000,
+      positionY: -30_000,
+    });
+    const arrow = byType("ARROW")[0]!.content as {
+      startItemId: string;
+      endItemId: string;
+    };
+    expect(arrow.startItemId).toBe(byType("NOTE")[0]!.id);
+    expect(arrow.endItemId).toBe(byType("BOOKMARK")[0]!.id);
+    expect(byType("POLL")).toHaveLength(1);
+    // The source rows are untouched and no id was reused.
+    const sourceIds = new Set(items.map((entry) => entry.id));
+    expect(restored.items.some((entry) => sourceIds.has(entry.id))).toBe(false);
+
+    // A newer backup version is refused and creates nothing.
+    const before = await prisma.canvas.count({ where: { userId: reader.id } });
+    const newer = await upload(
+      JSON.stringify({ ...JSON.parse(backup), version: 2 }),
+      "Source.json",
+    );
+    expect(newer.status).toBe(400);
+    expect(await prisma.canvas.count({ where: { userId: reader.id } })).toBe(
+      before,
+    );
+  });
 });

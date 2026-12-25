@@ -14,6 +14,7 @@ const mocks = vi.hoisted(() => ({
   },
   generateText: vi.fn(),
   proposeAskCommand: vi.fn(),
+  itemConnectionFindMany: vi.fn(async (): Promise<unknown[]> => []),
 }));
 
 vi.mock("@/lib/db", () => ({
@@ -30,7 +31,7 @@ vi.mock("@/lib/db", () => ({
       create: mocks.writes.canvasItemCreate,
     },
     itemEmbedding: { findMany: mocks.itemEmbeddingFindMany },
-    itemConnection: { findMany: async () => [] },
+    itemConnection: { findMany: mocks.itemConnectionFindMany },
     suggestion: { create: mocks.writes.suggestionCreate },
   },
 }));
@@ -54,7 +55,13 @@ import {
   resolveAskOutput,
   type AskRetrievedItem,
 } from "@/lib/ai/ask-schema";
-import { askMemoria, retrieveOwnedItems, searchOwnedItems } from "@/lib/ai/ask";
+import {
+  askMemoria,
+  listAskScopeChoices,
+  nearestOwnedItemIds,
+  retrieveOwnedItems,
+  searchOwnedItems,
+} from "@/lib/ai/ask";
 
 function item(id: string, overrides: Partial<AskRetrievedItem> = {}) {
   return {
@@ -338,6 +345,39 @@ describe("retrieval is scoped to the requesting user", () => {
     expect(items.map((entry) => entry.id)).toEqual(["near"]);
   });
 
+  it("ranks every embedding beyond 2,000 rows with deterministic ties and bounded pages", async () => {
+    const rows = Array.from({ length: 2_003 }, (_, index) => ({
+      id: `embedding-${String(index).padStart(5, "0")}`,
+      itemId: `item-${String(index).padStart(5, "0")}`,
+      vector: index >= 2_000 ? [1, 0] : [0.1, 1],
+    }));
+    mocks.itemEmbeddingFindMany.mockImplementation(async ({ where, take }) =>
+      rows.filter((row) => !where.id || row.id > where.id.gt).slice(0, take),
+    );
+    expect(
+      await nearestOwnedItemIds(
+        "user-1",
+        { provider: "openai", model: "test", vector: [1, 0] },
+        2,
+        { kind: "tag", tag: "work" },
+      ),
+    ).toEqual(["item-02000", "item-02001"]);
+    expect(mocks.itemEmbeddingFindMany.mock.calls.length).toBeGreaterThan(1);
+    for (const [query] of mocks.itemEmbeddingFindMany.mock.calls) {
+      expect(query.take).toBeLessThanOrEqual(256);
+      expect(query.orderBy).toEqual({ id: "asc" });
+      expect(query.where).toMatchObject({
+        provider: "openai",
+        model: "test",
+        item: {
+          tags: { has: "work" },
+          deletedAt: null,
+          canvas: { userId: "user-1", isTemplate: false, deletedAt: null },
+        },
+      });
+    }
+  });
+
   it("falls back to text search when there is no embedder", async () => {
     await retrieveOwnedItems("user-1", "knife");
     expect(mocks.itemEmbeddingFindMany).not.toHaveBeenCalled();
@@ -613,5 +653,148 @@ describe("Ask scope (IMP-101)", () => {
     expect(result.scope).toEqual({ kind: "all", label: "All canvases" });
     expect(searchSql().text).not.toMatch(/i\."canvasId" = \?/);
     expect(mocks.canvasFindFirst).not.toHaveBeenCalled();
+  });
+});
+
+describe("Ask sends nothing outside the chosen scope (IMP-163)", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.queryRaw.mockImplementation(async (strings: TemplateStringsArray) => {
+      const text = strings.join("");
+      if (text.includes("information_schema")) return [{ exists: false }];
+      if (text.includes("unnest")) return [];
+      if (text.includes('FROM "CanvasItem"'))
+        return [
+          {
+            id: "item-knife",
+            canvasId: "canvas-k",
+            canvasName: "Kitchen",
+            type: "TEXT",
+            content: { plainText: "knife notes" },
+            tags: ["kitchen"],
+          },
+        ];
+      return [];
+    });
+    // Over 40 owned canvases, one of them unrelated and private.
+    mocks.canvasFindMany.mockResolvedValue([
+      { id: "canvas-secret", name: "Secret diary" },
+      ...Array.from({ length: 45 }, (_, index) => ({
+        id: `canvas-${index}`,
+        name: `Board ${index}`,
+      })),
+    ]);
+    mocks.canvasFindFirst.mockResolvedValue({
+      id: "canvas-k",
+      name: "Kitchen",
+    });
+    mocks.itemEmbeddingFindMany.mockResolvedValue([]);
+    mocks.canvasItemFindMany.mockResolvedValue([]);
+    mocks.generateText.mockResolvedValue(
+      JSON.stringify({ answer: "Notes.", sources: ["I1"] }),
+    );
+  });
+
+  function providerRequest() {
+    const call = mocks.generateText.mock.calls[0]![0];
+    return `${call.system}\n${call.prompt}`;
+  }
+
+  it("names no other canvas when asking one canvas", async () => {
+    await askMemoria({
+      userId: "user-1",
+      question: "knife?",
+      scope: { kind: "canvas", canvasId: "canvas-k" },
+    });
+    const sent = providerRequest();
+    expect(sent).toContain("Kitchen");
+    expect(sent).not.toContain("Secret diary");
+    expect(sent).not.toContain("Board 0");
+  });
+
+  it("names no other canvas when asking one tag", async () => {
+    await askMemoria({
+      userId: "user-1",
+      question: "knife?",
+      scope: { kind: "tag", tag: "kitchen" },
+    });
+    const sent = providerRequest();
+    expect(sent).not.toContain("Secret diary");
+    expect(sent).not.toContain("Board 0");
+  });
+
+  it("leaves out linked items that are outside the tag", async () => {
+    mocks.itemConnectionFindMany.mockResolvedValueOnce([
+      {
+        label: null,
+        fromItem: { id: "item-knife", type: "TEXT", content: {} },
+        toItem: {
+          id: "item-private",
+          type: "BOOKMARK",
+          content: { title: "Untagged private plan" },
+        },
+      },
+      {
+        label: null,
+        fromItem: { id: "item-knife", type: "TEXT", content: {} },
+        toItem: {
+          id: "item-tagged",
+          type: "BOOKMARK",
+          content: { title: "Whetstone grit" },
+        },
+      },
+    ]);
+    mocks.canvasItemFindMany.mockResolvedValue([{ id: "item-tagged" }]);
+    await askMemoria({
+      userId: "user-1",
+      question: "knife?",
+      scope: { kind: "tag", tag: "kitchen" },
+    });
+    const sent = providerRequest();
+    expect(sent).toContain("Whetstone grit");
+    expect(sent).not.toContain("Untagged private plan");
+    expect(mocks.canvasItemFindMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          id: { in: ["item-private", "item-tagged"] },
+          deletedAt: null,
+          tags: { has: "kitchen" },
+        }),
+      }),
+    );
+  });
+
+  it("still lists the person's canvases when asking all of them", async () => {
+    await askMemoria({ userId: "user-1", question: "knife?" });
+    expect(providerRequest()).toContain("Secret diary");
+  });
+
+  it("offers a chosen canvas that is outside the first 40", async () => {
+    mocks.canvasFindMany.mockResolvedValue(
+      Array.from({ length: 40 }, (_, index) => ({
+        id: `canvas-${index}`,
+        name: `Board ${index}`,
+      })),
+    );
+    mocks.canvasFindFirst.mockResolvedValue({ id: "canvas-old", name: "Old" });
+    const choices = await listAskScopeChoices("user-1", "canvas-old");
+    expect(choices.canvases).toContainEqual({ id: "canvas-old", name: "Old" });
+    expect(mocks.canvasFindFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          id: "canvas-old",
+          userId: "user-1",
+          isTemplate: false,
+          deletedAt: null,
+        }),
+      }),
+    );
+  });
+
+  it("does not add a canvas the person does not own", async () => {
+    mocks.canvasFindMany.mockResolvedValue([]);
+    mocks.canvasFindFirst.mockResolvedValue(null);
+    const choices = await listAskScopeChoices("user-1", "someone-elses");
+    expect(choices.canvases).toEqual([]);
   });
 });

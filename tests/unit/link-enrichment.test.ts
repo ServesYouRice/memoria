@@ -326,6 +326,7 @@ type Row = EnrichmentBase & {
 function fakeDb(
   options: {
     autoEnrichLinks?: boolean;
+    aiEnrichLinks?: boolean;
     webArchiveLookup?: boolean;
     taggingRules?: string | null;
   } = {},
@@ -333,6 +334,8 @@ function fakeDb(
   const state = {
     user: {
       autoEnrichLinks: options.autoEnrichLinks ?? true,
+      // These fixtures are people who turned AI for links on (IMP-170).
+      aiEnrichLinks: options.aiEnrichLinks ?? true,
       webArchiveLookup: options.webArchiveLookup ?? false,
       taggingRules: options.taggingRules ?? null,
     },
@@ -647,6 +650,46 @@ describe("link enrichment outbox job", () => {
     })(job());
     expect(fetchPage).not.toHaveBeenCalled();
     expect(db.state.row.status).toBe("SKIPPED");
+  });
+
+  it("keeps the page and its text but sends nothing to the AI provider unless chosen (IMP-170)", async () => {
+    const db = fakeDb({ aiEnrichLinks: false });
+    const suggest = vi.fn().mockResolvedValue(ai);
+    const embed = vi.fn().mockResolvedValue({
+      ok: true,
+      provider: "p",
+      model: "m",
+      vector: [1, 0],
+    });
+    await createLinkEnrichmentHandler(db.client, {
+      fetchPage: vi.fn().mockResolvedValue(page),
+      suggest,
+      embed,
+    })(job());
+    expect(suggest).not.toHaveBeenCalled();
+    expect(embed).not.toHaveBeenCalled();
+    expect(db.state.item.tags).toEqual([]);
+    expect(db.state.item.content).not.toHaveProperty("summary");
+    expect(db.state.pageCopy).toMatchObject({ text: "Recipe body" });
+    expect(db.state.row).toMatchObject({ status: "DONE", aiSkipReason: "off" });
+  });
+
+  it("reads the AI choice again when a queued job retries (IMP-170)", async () => {
+    const db = fakeDb({ aiEnrichLinks: true });
+    const suggest = vi.fn().mockResolvedValue(ai);
+    const handler = createLinkEnrichmentHandler(db.client, {
+      fetchPage: vi
+        .fn()
+        .mockResolvedValueOnce({ ok: false, status: 503 })
+        .mockResolvedValue(page),
+      suggest,
+      embed: noEmbedding,
+    });
+    await expect(handler(job({ attempts: 1 }))).rejects.toThrow();
+    db.state.user.aiEnrichLinks = false;
+    await handler(job({ attempts: 2 }));
+    expect(suggest).not.toHaveBeenCalled();
+    expect(db.state.row).toMatchObject({ status: "DONE", aiSkipReason: "off" });
   });
 
   it("hands the finished link to a follow-up hook in the same transaction", async () => {

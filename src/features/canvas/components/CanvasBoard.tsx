@@ -34,7 +34,8 @@ import { useCanvasDocumentSession } from "@/features/canvas/hooks/use-canvas-doc
 import { documentSaveStatus as documentSaveStatusOf } from "@/features/canvas/save-status";
 import { useCollaboration } from "@/lib/hooks/use-collaboration";
 import { useVirtualItems } from "@/lib/hooks/use-virtual-items";
-import { useRestoreVersion } from "@/lib/hooks/use-canvas-versions"; // Only restore needed
+import { useRestoreVersion } from "@/lib/hooks/use-canvas-versions";
+import { isVersionHistoryFull } from "@/lib/versions/restore-error";
 import { useCanvasData } from "@/features/canvas/hooks/use-canvas-data";
 import { useCanvasInteraction } from "@/features/canvas/hooks/use-canvas-interaction";
 import { useCanvasKeyboard } from "@/features/canvas/hooks/use-canvas-keyboard";
@@ -3076,17 +3077,25 @@ function CanvasBoardContent({ canvasId }: CanvasBoardProps) {
       <ConfirmDialog
         open={Boolean(pendingRestoreVersionId)}
         title="Restore canvas version?"
-        message="The current canvas state will be replaced by this saved version."
+        message="The canvas will change to this version. Its current state is saved as a version first, so you can undo this."
         confirmLabel="Restore"
-        destructive
         onClose={() => setPendingRestoreVersionId(null)}
         onConfirm={async () => {
           if (!pendingRestoreVersionId) return;
           const versionId = pendingRestoreVersionId;
-          const restored = await runConfirmAction(
-            () => restoreVersion({ canvasId, versionId }).then(() => undefined),
-            "The version could not be restored. Try again.",
-          );
+          let restored = true;
+          try {
+            await restoreVersion({ canvasId, versionId });
+          } catch (error) {
+            restored = false;
+            // A full history stops the restore before any change (IMP-160);
+            // Version history offers restoring without saving.
+            toast.error(
+              isVersionHistoryFull(error)
+                ? `${error.message} Open Version history to choose.`
+                : "The version could not be restored. Try again.",
+            );
+          }
           // A failure keeps the dialog open so the restore can be retried.
           if (!restored) return;
           setPendingRestoreVersionId(null);

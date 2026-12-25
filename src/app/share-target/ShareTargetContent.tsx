@@ -192,6 +192,10 @@ export function ShareTargetContent({
               This link was shared to Memoria from another app or site. Nothing
               is saved until you choose to.
             </Typography>
+            {/* IMP-162: default saves go only to a private Inbox. */}
+            <Typography variant="body2">
+              It goes to your Inbox, which only you can see.
+            </Typography>
             <Box>
               <Typography variant="h6" sx={{ wordBreak: "break-all" }}>
                 {hostnameOf(link.url)}
@@ -232,7 +236,10 @@ export function ShareTargetContent({
 
   return (
     <>
-      <PageHeader title="Saved" subtitle="The link is in your Inbox." />
+      <PageHeader
+        title="Saved"
+        subtitle="The link is in your Inbox. Only you can see it."
+      />
       <Paper variant="outlined" sx={{ p: { xs: 2.5, sm: 4 }, borderRadius: 3 }}>
         <Stack spacing={2.5}>
           <Box>

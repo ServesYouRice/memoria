@@ -3,7 +3,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import NextLink from "next/link";
 import { useRouter } from "next/navigation";
-import { signOutAndRedirect } from "@/lib/auth-client";
+import { confirmDiscardUnsynced, signOutAndRedirect } from "@/lib/auth-client";
 import { toast } from "sonner";
 import {
   Box,
@@ -454,6 +454,9 @@ function SecurityGroup({
       toast.error("Password must be at least 10 characters");
       return;
     }
+    // Changing the password signs this browser out, which deletes edits not
+    // synced yet; ask before anything changes (IMP-161).
+    if (!(await confirmDiscardUnsynced("Changing your password"))) return;
 
     try {
       setSavingPassword(true);
@@ -472,7 +475,10 @@ function SecurityGroup({
       // The server revoked every session, this one included. Leave through
       // sign-out (clears auth state and the offline cache); savingPassword
       // stays true until the page navigates away.
-      await signOutAndRedirect("/auth/login", { navigateOnError: true });
+      await signOutAndRedirect("/auth/login", {
+        navigateOnError: true,
+        discardUnsynced: true,
+      });
     } catch (error) {
       toast.error(
         error instanceof Error ? error.message : "Failed to change password",
@@ -1149,7 +1155,11 @@ function DataGroup() {
         throw new Error(error.detail || "Failed to delete account");
       }
       // The account and its sessions are gone; clear the cookie and leave.
-      await signOutAndRedirect("/", { navigateOnError: true });
+      // The account's canvases are deleted with it.
+      await signOutAndRedirect("/", {
+        navigateOnError: true,
+        discardUnsynced: true,
+      });
     } catch (error) {
       toast.error(
         error instanceof Error ? error.message : "Failed to delete account",

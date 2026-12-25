@@ -668,7 +668,8 @@ describe("version history routes", () => {
         .name,
     ).toBe("From the past");
     const copy = await prisma.canvasVersion.findFirstOrThrow({
-      where: { canvasId: canvas.id, name: "Restored Baseline" },
+      // The replaced state is kept, not a second copy of the version (IMP-160).
+      where: { canvasId: canvas.id, name: "Before restoring Baseline" },
     });
     expect(copy).toMatchObject({ kind: "MANUAL", createdById: editor.id });
 
@@ -710,5 +711,243 @@ describe("version history routes", () => {
       { params: Promise.resolve({ canvasId: canvas.id }) },
     );
     expect(saved.status).toBe(201);
+  });
+});
+
+describe("restore keeps saved versions and the state it replaces (IMP-160)", () => {
+  async function fillManual(canvasId: string, ownerId: string, count: number) {
+    const base = Date.now() - 10 * 24 * 60 * MINUTE;
+    for (let index = 0; index < count; index += 1) {
+      await prisma.canvasVersion.create({
+        data: {
+          canvasId,
+          kind: "MANUAL",
+          createdById: ownerId,
+          name: `Save ${index}`,
+          createdAt: new Date(base + index * MINUTE),
+          snapshot: {
+            schemaVersion: 1,
+            name: `Past ${index}`,
+            items: [
+              {
+                id: "cjld2cjxh0000qzrmn831i7rn",
+                type: "SHAPE",
+                positionX: index,
+                positionY: 0,
+                width: 40,
+                height: 40,
+                zIndex: 0,
+                content: { shapeType: "star" },
+                tags: [],
+              },
+            ],
+          },
+        },
+      });
+    }
+    return prisma.canvasVersion.findMany({
+      where: { canvasId, kind: "MANUAL" },
+      orderBy: { createdAt: "asc" },
+    });
+  }
+
+  function restore(canvasId: string, versionId: string, body?: unknown) {
+    return restoreVersion(
+      request(
+        `http://localhost/api/v1/canvases/${canvasId}/versions/${versionId}/restore`,
+        "POST",
+        body,
+      ),
+      { params: Promise.resolve({ canvasId, versionId }) },
+    );
+  }
+
+  it("saves the replaced state with 49 saves and can undo the restore", async () => {
+    const owner = await makeUser("owner");
+    const canvas = await makeCanvas(owner.id);
+    authState.userId = owner.id;
+    authState.email = owner.email;
+    const saved = await fillManual(
+      canvas.id,
+      owner.id,
+      LAUNCH_LIMITS.versionsPerCanvas - 1,
+    );
+    const before = await prisma.canvasItem.findMany({
+      where: { canvasId: canvas.id, deletedAt: null },
+      orderBy: { positionX: "asc" },
+    });
+
+    expect((await restore(canvas.id, saved[0].id)).status).toBe(200);
+    const after = await prisma.canvasVersion.findMany({
+      where: { canvasId: canvas.id, kind: "MANUAL" },
+    });
+    expect(after).toHaveLength(LAUNCH_LIMITS.versionsPerCanvas);
+    for (const version of saved)
+      expect(after.some((entry) => entry.id === version.id)).toBe(true);
+    const kept = after.find(
+      (entry) => entry.name === "Before restoring Save 0",
+    );
+    expect(kept).toBeDefined();
+    expect(
+      (await prisma.canvas.findUniqueOrThrow({ where: { id: canvas.id } }))
+        .name,
+    ).toBe("Past 0");
+
+    // Restoring the kept state brings the canvas back as it was.
+    expect(
+      (await restore(canvas.id, kept!.id, { keepCurrent: false })).status,
+    ).toBe(200);
+    const undone = await prisma.canvasItem.findMany({
+      where: { canvasId: canvas.id, deletedAt: null },
+      orderBy: { positionX: "asc" },
+    });
+    expect(undone.map((item) => [item.id, item.positionX])).toEqual(
+      before.map((item) => [item.id, item.positionX]),
+    );
+    expect(
+      (await prisma.canvas.findUniqueOrThrow({ where: { id: canvas.id } }))
+        .name,
+    ).toBe("History");
+    expect(
+      await prisma.canvasVersion.count({
+        where: { canvasId: canvas.id, kind: "MANUAL" },
+      }),
+    ).toBe(LAUNCH_LIMITS.versionsPerCanvas);
+  });
+
+  it("stops before any change at 50 saves and never evicts one", async () => {
+    const owner = await makeUser("owner");
+    const canvas = await makeCanvas(owner.id);
+    authState.userId = owner.id;
+    authState.email = owner.email;
+    const saved = await fillManual(
+      canvas.id,
+      owner.id,
+      LAUNCH_LIMITS.versionsPerCanvas,
+    );
+    const itemsBefore = await prisma.canvasItem.findMany({
+      where: { canvasId: canvas.id },
+      orderBy: { id: "asc" },
+    });
+
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      const refused = await restore(canvas.id, saved[0].id);
+      expect(refused.status).toBe(409);
+      expect(await refused.json()).toMatchObject({
+        code: "version-history-full",
+      });
+    }
+    expect(
+      await prisma.canvas.findUniqueOrThrow({ where: { id: canvas.id } }),
+    ).toMatchObject({ name: "History", restoreRevision: 0 });
+    expect(
+      await prisma.canvasItem.findMany({
+        where: { canvasId: canvas.id },
+        orderBy: { id: "asc" },
+      }),
+    ).toEqual(itemsBefore);
+
+    // Restoring without keeping the current state is a deliberate choice
+    // and still evicts nothing.
+    expect(
+      (await restore(canvas.id, saved[0].id, { keepCurrent: false })).status,
+    ).toBe(200);
+    const after = await prisma.canvasVersion.findMany({
+      where: { canvasId: canvas.id, kind: "MANUAL" },
+    });
+    expect(after.map((entry) => entry.id).sort()).toEqual(
+      saved.map((entry) => entry.id).sort(),
+    );
+    expect(
+      (await restore(canvas.id, saved[0].id, { keepCurrent: "yes" })).status,
+    ).toBe(400);
+    const malformed = await restoreVersion(
+      new NextRequest(
+        `http://localhost/api/v1/canvases/${canvas.id}/versions/${saved[0].id}/restore`,
+        { method: "POST", body: "{not json" },
+      ),
+      {
+        params: Promise.resolve({
+          canvasId: canvas.id,
+          versionId: saved[0].id,
+        }),
+      },
+    );
+    expect(malformed.status).toBe(400);
+  });
+});
+
+describe("snapshot coverage on large canvases (IMP-172)", () => {
+  it("says when a canvas is too large for history, keeps earlier versions, and recovers", async () => {
+    const owner = await makeUser("owner");
+    authState.userId = owner.id;
+    authState.email = owner.email;
+    const canvas = await makeCanvas(owner.id, { items: 1 });
+    const start = new Date(Date.now() - 10 * AUTO_SNAPSHOT_INTERVAL_MS);
+    expect(
+      await snapshotCanvasIfChanged(prisma, canvas.id, { now: start }),
+    ).toBe("created");
+
+    // Valid text items, well below the item cap, over the byte limit.
+    const text = "x".repeat(40_000);
+    const count = Math.ceil(LAUNCH_LIMITS.versionSnapshotBytes / 40_000) + 20;
+    expect(count).toBeLessThan(LAUNCH_LIMITS.itemsPerCanvas);
+    await prisma.canvasItem.createMany({
+      data: Array.from({ length: count }, (_, index) => ({
+        canvasId: canvas.id,
+        type: "TEXT" as const,
+        positionX: index,
+        positionY: 100,
+        width: 100,
+        height: 40,
+        content: { text },
+        createdById: owner.id,
+      })),
+    });
+    const later = new Date(start.getTime() + 2 * AUTO_SNAPSHOT_INTERVAL_MS);
+    await expect(
+      snapshotCanvasIfChanged(prisma, canvas.id, { now: later }),
+    ).rejects.toMatchObject({
+      detail: "Canvas snapshot exceeds the supported byte limit",
+    });
+
+    const list = async () => {
+      const response = await listVersions(
+        request(`http://localhost/api/v1/canvases/${canvas.id}/versions`),
+        { params: Promise.resolve({ canvasId: canvas.id }) },
+      );
+      expect(response.status).toBe(200);
+      return response.json();
+    };
+    const blocked = await list();
+    expect(blocked.versions).toHaveLength(1);
+    expect(blocked.coverage).toMatchObject({
+      tooLarge: true,
+      limitBytes: LAUNCH_LIMITS.versionSnapshotBytes,
+      lastCapturedAt: start.toISOString(),
+    });
+    expect(blocked.coverage.estimatedBytes).toBeGreaterThan(
+      LAUNCH_LIMITS.versionSnapshotBytes,
+    );
+
+    // Shrinking the canvas lets history resume.
+    const extra = await prisma.canvasItem.findMany({
+      where: { canvasId: canvas.id, type: "TEXT" },
+      take: 60,
+      select: { id: true },
+    });
+    await prisma.canvasItem.updateMany({
+      where: { id: { in: extra.map((entry) => entry.id) } },
+      data: { deletedAt: new Date(), version: { increment: 1 } },
+    });
+    const resumed = new Date(later.getTime() + 2 * AUTO_SNAPSHOT_INTERVAL_MS);
+    expect(
+      await snapshotCanvasIfChanged(prisma, canvas.id, { now: resumed }),
+    ).toBe("created");
+    const recovered = await list();
+    expect(recovered.coverage).toMatchObject({
+      tooLarge: false,
+      lastCapturedAt: resumed.toISOString(),
+    });
   });
 });

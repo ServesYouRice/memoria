@@ -24,8 +24,10 @@ Memoria follows the owner's hosting and architecture handbook
   (Redis protocol) and R2. The bundled SeaweedFS/MinIO and monitoring stack are
   for local and self-host use only. Cluster configuration lives in the private
   `infra` repo, not here.
-- **Verification is local.** The owner uses no hosted CI; checks run on the dev
-  machine and in pre-push hooks.
+- **Verification is local.** Checks run on the dev machine and in pre-push
+  hooks, before the push. The one hosted workflow is the release build: each
+  merge to `main` that can change the image runs the gate again on GitHub and
+  uploads the image (`DEPLOYMENT.md`). Add no other workflow without asking.
 - **Stays out:** Kafka, Elasticsearch, and feature microservices. A separate
   process is justified only when it runs differently (worker, scheduler, sync
   server). Background work stays in the PostgreSQL outbox/job queue, and every
@@ -87,8 +89,9 @@ pnpm smoke
 pnpm gate [build|audit|integration|redis|container|e2e|all]
 ```
 
-There is no hosted CI: `pnpm gate` (fast stage by default) is the local gate,
-and service-backed or browser stages are explicit opt-ins. Run `build` for
+`pnpm gate` (fast stage by default) is the local gate, run before the push;
+service-backed or browser stages are explicit opt-ins. The release build on
+GitHub is no substitute for it. Run `build` for
 build-affecting changes, `integration` for schema, SQL, or transaction changes,
 and `e2e` for runtime, auth, or UI flow changes.
 
@@ -101,3 +104,9 @@ only for independent work with disjoint file ownership; the coordinator alone
 updates the Kanban and integrates results. A lower-tier executor should consult
 an advisor/high-tier model only for a concrete architecture, security, or
 debugging impasse, then continue execution itself.
+
+## Work that is left
+
+End every pull request description with a `## Backlog` section: what this change finished, what it leaves open
+and why, and questions for the maintainer. Without a pull request, put it in your last message.
+Do not describe an unfixed security problem there: tell the maintainer directly.

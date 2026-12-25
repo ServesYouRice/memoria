@@ -31,4 +31,18 @@ describe("operations security", () => {
     expect(JSON.stringify(scrubbed)).not.toContain("hidden");
     expect(JSON.stringify(scrubbed)).toContain("[REDACTED]");
   });
+
+  it("keeps email addresses out of every logged value", () => {
+    const scrubbed = JSON.stringify(
+      sanitizeLogValue({
+        email: "ana.lopez+x@mail.example.org",
+        to: [{ email: "ben@example.com", name: "Ben" }],
+        error: new Error("550 <cara@example.co.uk>: mailbox unavailable"),
+        path: "node_modules/.pnpm/next@16.1.0_react@19.2.0/index.js",
+      }),
+    );
+    expect(scrubbed).not.toMatch(/ana|ben@|cara|example/);
+    expect(scrubbed).toContain("550 <[EMAIL]>: mailbox unavailable");
+    expect(scrubbed).toContain("next@16.1.0_react@19.2.0");
+  });
 });

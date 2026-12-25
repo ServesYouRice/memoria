@@ -100,6 +100,8 @@ function openSession(input: {
   network?: { down: boolean };
   /** Collects the byte size of every frame the session sends. */
   sentSizes?: number[];
+  /** Collects the address of every connection the session dials. */
+  dialled?: string[];
 }) {
   const headers = { origin: TEST_ORIGIN, cookie: input.member.cookie };
   const network = input.network;
@@ -107,6 +109,7 @@ function openSession(input: {
   class SessionWebSocket extends WebSocket {
     constructor(address: string) {
       super(network?.down ? OFFLINE_URL : address, { headers });
+      input.dialled?.push(address);
     }
     override send(...args: Parameters<WebSocket["send"]>): void {
       const data = args[0] as unknown as {
@@ -227,6 +230,31 @@ afterAll(async () => {
   await prisma.$disconnect();
 });
 
+describe("opening a canvas", () => {
+  it("keeps its first connection", async () => {
+    const canvas = await createCanvas(owner.user.id);
+    const url = await startServer();
+    const dialled: string[] = [];
+    const session = openSession({
+      url,
+      canvasId: canvas.id,
+      member: owner,
+      dialled,
+    });
+    await waitFor(() => session.acceptsWrites);
+    let dropped = false;
+    session.subscribe(() => {
+      dropped ||= !session.getSnapshot().connected;
+    });
+    // The provider dials again one second after an attempt it takes for
+    // failed.
+    await new Promise((resolve) => setTimeout(resolve, 2_000));
+    expect(dialled).toHaveLength(1);
+    expect(dropped).toBe(false);
+    expect(session.getSnapshot().connected).toBe(true);
+  });
+});
+
 describe("offline canvas edits", () => {
   it("keeps edits made offline across a reload and stores them on reconnect", async () => {
     const canvas = await createCanvas(owner.user.id);
@@ -255,8 +283,14 @@ describe("offline canvas edits", () => {
       canvasId: canvas.id,
       member: owner,
     });
-    await waitFor(() => reconnected.getSnapshot().restored);
+    // Watched, not polled: the device copy shows for a few milliseconds until
+    // the sync, and a poll that misses them would wait for ever.
+    let openedFromCopy = false;
+    reconnected.subscribe(() => {
+      openedFromCopy ||= reconnected.getSnapshot().restored;
+    });
     await waitForStored(reconnected);
+    expect(openedFromCopy).toBe(true);
 
     const rows = await prisma.canvasItem.findMany({
       where: { canvasId: canvas.id, deletedAt: null },

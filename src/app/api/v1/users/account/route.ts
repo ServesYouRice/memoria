@@ -263,7 +263,7 @@ export async function DELETE(request: NextRequest) {
       });
     }, ACCOUNT_DELETION_TRANSACTION);
 
-    logger.info({ userId, email }, "User account deleted");
+    logger.info({ userId }, "User account deleted");
 
     return NextResponse.json({
       message: "Account deleted successfully",

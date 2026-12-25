@@ -25,6 +25,7 @@ import {
   ACCOUNT_EXPORT_EXCLUSIONS,
   ACCOUNT_EXPORT_FORMAT_VERSION,
   ACCOUNT_EXPORT_PAGE_SIZE,
+  ACCOUNT_EXPORT_SNAPSHOT_CHARS,
   ACCOUNT_EXPORT_SCOPES,
   accountExportBudgets,
   accountExportTimeoutMs,
@@ -144,18 +145,23 @@ async function assertNotCancelled(
   }
 }
 
-async function buildArchive(
+export async function buildArchive(
   prisma: PrismaClient,
   input: {
     exportId: string;
     userId: string;
     outputPath: string;
     signal?: AbortSignal;
+    /** Operator-only recovery path; never supplied from an HTTP request. */
+    budgets?: ReturnType<typeof accountExportBudgets>;
   },
 ) {
-  const budgets = accountExportBudgets();
+  const budgets = input.budgets ?? accountExportBudgets();
   const gzip = createGzip({ level: 6 });
-  const output = createWriteStream(input.outputPath, { flags: "wx" });
+  const output = createWriteStream(input.outputPath, {
+    flags: "wx",
+    mode: 0o600,
+  });
   const archiveHash = createHash("sha256");
   let archiveBytes = 0;
   let uncompressedBytes = 0;
@@ -183,11 +189,10 @@ async function buildArchive(
     pipelineError ??= error;
   });
 
-  const write = async (recordType: string, value: unknown) => {
+  const writeBytes = async (chunk: Buffer) => {
     if (input.signal?.aborted) {
       throw input.signal.reason || new Error("Export aborted");
     }
-    const chunk = serializeRecord({ recordType, value });
     uncompressedBytes += chunk.length;
     if (uncompressedBytes > budgets.maxUncompressedBytes) {
       throw new ExportLimitError(
@@ -199,6 +204,9 @@ async function buildArchive(
       completion,
       signal: input.signal,
     });
+  };
+  const write = async (recordType: string, value: unknown) => {
+    await writeBytes(serializeRecord({ recordType, value }));
     counts[recordType] = (counts[recordType] || 0) + 1;
   };
 
@@ -399,19 +407,80 @@ async function buildArchive(
         },
       }),
     );
-    await writePages("canvasVersion", (cursor) =>
-      prisma.canvasVersion.findMany({
-        where: { canvas: { userId: input.userId } },
+    // Fetch metadata only. Snapshots can be much larger than the entire worker
+    // heap, so slice their JSON inside PostgreSQL before crossing the wire.
+    let versionCursor: string | undefined;
+    for (;;) {
+      await assertNotCancelled(prisma, input.exportId, input.signal);
+      const versions = await prisma.canvasVersion.findMany({
+        where: {
+          canvas: { userId: input.userId },
+          ...(versionCursor ? { id: { gt: versionCursor } } : {}),
+        },
         orderBy: { id: "asc" },
         take: ACCOUNT_EXPORT_PAGE_SIZE,
-        ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
         select: {
           id: true,
           canvasId: true,
           name: true,
-          snapshot: true,
           createdAt: true,
         },
+      });
+      for (const version of versions) {
+        const prefix = serializeRecord({
+          recordType: "canvasVersion",
+          value: version,
+        });
+        await writeBytes(
+          Buffer.from(`${prefix.toString("utf8").slice(0, -3)},"snapshot":`),
+        );
+        for (let offset = 1; ; offset += ACCOUNT_EXPORT_SNAPSHOT_CHARS) {
+          await assertNotCancelled(prisma, input.exportId, input.signal);
+          const rows = await prisma.$queryRaw<Array<{ chunk: string }>>`
+            SELECT substring(v."snapshot"::text FROM ${offset}::integer FOR ${ACCOUNT_EXPORT_SNAPSHOT_CHARS}::integer) AS "chunk"
+            FROM "CanvasVersion" v JOIN "Canvas" c ON c."id" = v."canvasId"
+            WHERE v."id" = ${version.id} AND c."userId" = ${input.userId}
+          `;
+          if (!rows[0])
+            throw new Error("Version disappeared during account export");
+          if (rows[0].chunk === "") break;
+          await writeBytes(Buffer.from(rows[0].chunk, "utf8"));
+        }
+        await writeBytes(Buffer.from("}}\n"));
+        counts.canvasVersion = (counts.canvasVersion || 0) + 1;
+      }
+      if (versions.length < ACCOUNT_EXPORT_PAGE_SIZE) break;
+      versionCursor = versions.at(-1)!.id;
+    }
+    await writePages("itemPlacement", (cursor) =>
+      prisma.itemPlacement.findMany({
+        where: {
+          canvas: { userId: input.userId },
+          item: { canvas: { userId: input.userId } },
+        },
+        orderBy: { id: "asc" },
+        take: ACCOUNT_EXPORT_PAGE_SIZE,
+        ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
+      }),
+    );
+    await writePages("itemConnection", (cursor) =>
+      prisma.itemConnection.findMany({
+        where: {
+          canvas: { userId: input.userId },
+          fromItem: { canvas: { userId: input.userId } },
+          toItem: { canvas: { userId: input.userId } },
+        },
+        orderBy: { id: "asc" },
+        take: ACCOUNT_EXPORT_PAGE_SIZE,
+        ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
+      }),
+    );
+    await writePages("itemReminder", (cursor) =>
+      prisma.itemReminder.findMany({
+        where: { userId: input.userId },
+        orderBy: { id: "asc" },
+        take: ACCOUNT_EXPORT_PAGE_SIZE,
+        ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
       }),
     );
     await writePages("canvasShare", (cursor) =>
@@ -535,6 +604,7 @@ async function buildArchive(
         });
         const stream = Readable.fromWeb(object.body as never);
         for await (const rawChunk of stream) {
+          await assertNotCancelled(prisma, input.exportId, input.signal);
           const chunk = Buffer.from(rawChunk as Uint8Array);
           objectHash.update(chunk);
           objectBytes += chunk.length;
@@ -691,6 +761,7 @@ export function createAccountExportBuildHandler(
           where: {
             id: exportId,
             status: AccountExportStatus.RUNNING,
+            startedAt: attemptStartedAt,
             cancelRequestedAt: null,
           },
           data: {

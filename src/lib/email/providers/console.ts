@@ -11,7 +11,7 @@ import type { EmailService, SendEmailOptions } from "../types";
 export class ConsoleEmailProvider implements EmailService {
   async send(options: SendEmailOptions): Promise<void> {
     logger.info(
-      { to: this.formatAddresses(options.to), subject: options.subject },
+      { deliveryId: options.deliveryId, subject: options.subject },
       "Email captured by console provider",
     );
 

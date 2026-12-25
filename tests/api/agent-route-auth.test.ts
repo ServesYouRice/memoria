@@ -90,6 +90,14 @@ vi.mock("@/lib/agents/mcp", () => ({
   executeMcpTool: mcpMocks.executeMcpTool,
 }));
 
+// The recorded Inbox (IMP-162); the resolver has its own tests.
+vi.mock("@/lib/services/inbox-destination", () => {
+  const inbox = { id: "c-inbox-1", name: "Inbox", audience: "private" };
+  return {
+    findInbox: async () => inbox,
+    privateInboxForCapture: async () => inbox,
+  };
+});
 vi.mock("@/lib/db", () => ({
   prisma: {
     canvas: {

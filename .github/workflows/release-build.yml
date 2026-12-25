@@ -1,0 +1,393 @@
+name: Release build
+
+# Builds the server image on GitHub's hosted runners from every merge to main
+# that can change it, runs the whole local gate on the same commit, and
+# uploads the image to GHCR once everything has passed:
+#
+#   main-<commit time, UTC>-<commit>   the build
+#   checked-<commit>                   the same digest: the full check passed
+#
+# The gate's stages run here as they do on a developer's machine (pnpm gate),
+# all but `perf`, which measures the machine it runs on. The browser tests run
+# on the image that is uploaded, not on a second build of it. No secret is
+# stored in GitHub and nothing here reaches a server. The one job that can
+# write packages runs no code from the repository.
+#
+# Run it by hand ("Run workflow", branch main) to build main's newest commit
+# when no build started by itself (GitHub looks at the first 300 changed files
+# of a merge only, and starts nothing when its message says "[skip ci]"), or to
+# repeat one that failed.
+
+on:
+  push:
+    branches:
+      - main
+    # Everything but what cannot change the image. Help shows the guides in
+    # docs/integrations, so those are part of it.
+    paths:
+      - "**"
+      - "!**/*.md"
+      - "!implementation/**"
+      - "!.claude/**"
+      - "docs/integrations/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Two runs of one commit wait for each other; none cancels one that builds, so
+# repeating an old build cannot stop a newer one. Builds of several merges may
+# run side by side: the tag holds the commit's time, and the newest wins
+# whatever finishes last.
+concurrency:
+  group: release-build-${{ github.ref }}-${{ github.sha }}
+  cancel-in-progress: false
+
+jobs:
+  # A run started by hand from another branch builds nothing, and says so.
+  not-main:
+    if: github.ref != 'refs/heads/main'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Say why nothing runs
+        run: |
+          echo "::error::Release builds run only on main; $GITHUB_REF is not main, so nothing was built."
+          exit 1
+
+  # Every stage that needs no image. The image job runs `container` and the
+  # browsers job `e2e`.
+  checks:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 45
+    services:
+      postgres:
+        # The same image as docker-compose.yml, at a fixed digest.
+        image: pgvector/pgvector:pg18@sha256:63e9cea029fb69c2afb405eadc3e39e40d0619028d7745d203c04fd3352d3f2d
+        env:
+          POSTGRES_USER: memoria
+          POSTGRES_PASSWORD: memoria
+          POSTGRES_DB: memoria_test
+        ports:
+          - 127.0.0.1:5432:5432
+        options: >-
+          --health-cmd "pg_isready -U memoria -d memoria_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+      # The integration tests run two sync servers that share it. The image of
+      # scripts/test-redis.mjs, at a fixed digest.
+      valkey:
+        image: valkey/valkey:9.1.3-alpine@sha256:bf09d58e96d6b4524a15396b65b242bbe18beebbcc15a04d8ee75ddac62fae0b
+        ports:
+          - 127.0.0.1:6379:6379
+        options: >-
+          --health-cmd "valkey-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      GATE_STRICT_RUNTIME: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "26.15.0"
+      - name: Install pinned pnpm
+        run: npm install --global pnpm@11.29.1
+      - name: Run the gate
+        env:
+          TEST_DATABASE_URL: postgresql://memoria:memoria@127.0.0.1:5432/memoria_test
+          TEST_REDIS_URL: redis://127.0.0.1:6379
+        run: pnpm gate fast integration redis build audit
+
+  # Installs no package on the runner itself: the dependencies are installed
+  # inside the image build.
+  image:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 45
+    env:
+      GATE_STRICT_RUNTIME: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "26.15.0"
+      - name: Install pinned pnpm
+        run: npm install --global pnpm@11.29.1
+      - name: Install pinned Trivy
+        shell: bash
+        env:
+          TRIVY_VERSION: "0.77.0"
+          # From trivy_0.77.0_checksums.txt of the v0.77.0 GitHub release.
+          TRIVY_SHA256: c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6
+        run: |
+          dir="$RUNNER_TEMP/trivy"
+          archive="trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz"
+          mkdir -p "$dir"
+          cd "$dir"
+          curl -fsSL --retry 3 -o "$archive" "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/$archive"
+          printf '%s  %s\n' "$TRIVY_SHA256" "$archive" | sha256sum -c -
+          tar -xzf "$archive" trivy
+          rm -f "$archive"
+          echo "$dir" >> "$GITHUB_PATH"
+      - name: Install pinned Syft
+        shell: bash
+        env:
+          SYFT_VERSION: "1.58.0"
+          # From syft_1.58.0_checksums.txt of the v1.58.0 GitHub release.
+          SYFT_SHA256: 8bf6b1b9f1cd0b9eaca595f8f4b45f5d2815850a5b0f78d31fac0023772d24e8
+        run: |
+          dir="$RUNNER_TEMP/syft"
+          archive="syft_${SYFT_VERSION}_linux_amd64.tar.gz"
+          mkdir -p "$dir"
+          cd "$dir"
+          curl -fsSL --retry 3 -o "$archive" "https://github.com/anchore/syft/releases/download/v${SYFT_VERSION}/$archive"
+          printf '%s  %s\n' "$SYFT_SHA256" "$archive" | sha256sum -c -
+          tar -xzf "$archive" syft
+          rm -f "$archive"
+          echo "$dir" >> "$GITHUB_PATH"
+      - name: Run the gate's image stage
+        run: node scripts/gate.mjs container
+      # The release command without --push: audit, build, scan. Its build
+      # finds the layers of the stage above and adds the commit.
+      - name: Audit, build and scan the release image (no push)
+        id: release
+        shell: bash
+        run: |
+          test "$(git rev-parse --verify 'HEAD^{commit}')" = "$GITHUB_SHA"
+          image="ghcr.io/${GITHUB_REPOSITORY,,}"
+          node scripts/release.mjs --image "$image"
+          # The command tags the image <repository>:<12-character commit>.
+          echo "image=$image:${GITHUB_SHA::12}" >> "$GITHUB_OUTPUT"
+      - name: Save the image
+        id: save
+        shell: bash
+        env:
+          IMAGE: ${{ steps.release.outputs.image }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/image"
+          docker image inspect "$IMAGE" >/dev/null
+          docker save "$IMAGE" | gzip -1 > "$RUNNER_TEMP/image/server-image.tar.gz"
+          ls -l "$RUNNER_TEMP/image"
+          # The jobs that take the file check it against this, so none can be
+          # handed another file under the same name.
+          echo "sha256=$(sha256sum < "$RUNNER_TEMP/image/server-image.tar.gz" | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: server-image
+          path: ${{ runner.temp }}/image/server-image.tar.gz
+          retention-days: 7
+          if-no-files-found: error
+          compression-level: 0
+          overwrite: true
+    outputs:
+      image: ${{ steps.release.outputs.image }}
+      sha256: ${{ steps.save.outputs.sha256 }}
+
+  # The whole stack (web, two sync servers, worker, migrations) from the image
+  # of the job above, with read-only containers, in all three browsers.
+  browsers:
+    needs: image
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 90
+    env:
+      GATE_STRICT_RUNTIME: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "26.15.0"
+      - name: Install pinned pnpm and the packages
+        run: |
+          npm install --global pnpm@11.29.1
+          pnpm install --frozen-lockfile
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: server-image
+          path: ${{ runner.temp }}/image
+      - name: Load the image
+        shell: bash
+        env:
+          ARCHIVE: ${{ runner.temp }}/image/server-image.tar.gz
+          SHA256: ${{ needs.image.outputs.sha256 }}
+        run: |
+          printf '%s  %s\n' "$SHA256" "$ARCHIVE" | sha256sum -c -
+          gunzip -c "$ARCHIVE" | docker load
+      - name: Run the gate's browser stage on that image
+        env:
+          MEMORIA_E2E_IMAGE: ${{ needs.image.outputs.image }}
+          E2E_SKIP_IMAGE_BUILD: "1"
+        run: pnpm gate e2e
+      - name: Keep the evidence of a failure
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: browser-test-results
+          path: |
+            playwright-report/
+            test-results/
+          retention-days: 7
+          if-no-files-found: ignore
+          overwrite: true
+
+  # Runs no code from the repository: no checkout, only the artifact, gh api
+  # and docker. It starts only when every job above has passed, so whatever it
+  # uploads has passed the full check, and it says so with checked-<commit>.
+  upload:
+    needs: [checks, image, browsers]
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      # main must contain the commit. A later merge does not stop the upload:
+      # tags sort by commit time, so an older commit uploaded late is not the
+      # newest.
+      - name: Require the commit to be on main
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Compare with main's commit, never with a name a tag could share.
+          if ! main_sha="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)"; then
+            echo "::error::cannot read main's commit"
+            exit 1
+          fi
+          if [[ ! "$main_sha" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::unexpected commit for main: '$main_sha'"
+            exit 1
+          fi
+          if ! status="$(gh api "repos/$GITHUB_REPOSITORY/compare/$GITHUB_SHA...$main_sha" --jq .status)"; then
+            echo "::error::cannot compare $GITHUB_SHA with main ($main_sha)"
+            exit 1
+          fi
+          case "$status" in
+            ahead|identical) echo "main contains $GITHUB_SHA ($status)" ;;
+            *) echo "::error::main does not contain $GITHUB_SHA (compare status: '$status')"; exit 1 ;;
+          esac
+      - name: Compute the image tag
+        id: tag
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          committed="$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA" --jq .commit.committer.date)"
+          # An empty or odd value would make date print something else.
+          if [[ ! "$committed" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$ ]]; then
+            echo "::error::unexpected committer date: '$committed'"
+            exit 1
+          fi
+          stamp="$(date -u -d "$committed" +%Y%m%d%H%M%S)"
+          tag="main-$stamp-$GITHUB_SHA"
+          if [[ ! "$tag" =~ ^main-[0-9]{14}-[0-9a-f]{40}$ ]]; then
+            echo "::error::unexpected image tag: $tag"
+            exit 1
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "image=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: server-image
+          path: ${{ runner.temp }}/image
+      - name: Load the image and check its revision
+        id: load
+        shell: bash
+        env:
+          ARCHIVE: ${{ runner.temp }}/image/server-image.tar.gz
+          SHA256: ${{ needs.image.outputs.sha256 }}
+        run: |
+          printf '%s  %s\n' "$SHA256" "$ARCHIVE" | sha256sum -c -
+          loaded="$(gunzip -c "$ARCHIVE" | docker load)"
+          printf '%s\n' "$loaded"
+          ref="$(printf '%s\n' "$loaded" | sed -n 's/^Loaded image: //p')"
+          if [ "$(printf '%s\n' "$ref" | grep -c .)" != 1 ]; then
+            echo "::error::the artifact must hold exactly one tagged image"
+            exit 1
+          fi
+          revision="$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$ref")"
+          if [ "$revision" != "$GITHUB_SHA" ]; then
+            echo "::error::the image was built from '$revision', not $GITHUB_SHA"
+            exit 1
+          fi
+          echo "ref=$ref" >> "$GITHUB_OUTPUT"
+      # The run's own token. No action of somebody else: this job can publish.
+      - name: Log in to the package registry
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: printf '%s' "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+      # checked-<commit> goes first and main-<time>-<commit>, the tag a server
+      # follows, is made from its digest. So a run that stops half-way leaves
+      # no build that lacks the mark, and running it again finishes the job.
+      # One commit, one digest: what is already uploaded is never replaced.
+      - name: Upload the image under both tags, once per commit
+        shell: bash
+        env:
+          SOURCE: ${{ steps.load.outputs.ref }}
+          IMAGE: ${{ steps.tag.outputs.image }}
+          TAG: ${{ steps.tag.outputs.tag }}
+        run: |
+          # The digest of a tag; nothing when the answer matches $2 (no such tag).
+          digest_of() {
+            local found
+            if found="$(docker buildx imagetools inspect "$1" 2>&1)"; then
+              printf '%s\n' "$found" | sed -n 's/^Digest: *//p' | head -n 1
+            elif ! printf '%s\n' "$found" | grep -qiE "$2"; then
+              printf '%s\n' "$found" "::error::cannot look up $1 in the registry" >&2
+              return 1
+            fi
+          }
+          missing='not found|manifest unknown|name unknown'
+          # GHCR answers "403 Forbidden" for a package that does not exist yet.
+          # Where it means that this repository may not use the package, the
+          # push below is refused as well.
+          new_package="$missing|403 forbidden|denied"
+          mark="$IMAGE:checked-$GITHUB_SHA"
+          checked="$(digest_of "$mark" "$new_package")"
+          built="$(digest_of "$IMAGE:$TAG" "$new_package")"
+          if [ -n "$built" ] && [ -z "$checked" ]; then
+            echo "::error::$TAG is in the package without checked-$GITHUB_SHA, so this workflow did not upload it. The owner must look at it and delete it before a retry."
+            exit 1
+          fi
+          if [ -n "$checked" ]; then
+            echo "::notice::an image for this commit is already uploaded; this build is not uploaded."
+          else
+            docker tag "$SOURCE" "$mark"
+            docker push "$mark" | tee "$RUNNER_TEMP/push.log"
+            pushed="$(sed -n 's/^.*digest: \(sha256:[0-9a-f]\{64\}\).*$/\1/p' "$RUNNER_TEMP/push.log" | tail -n 1)"
+            checked="$(digest_of "$mark" "$missing")"
+            if [ -z "$pushed" ] || [ "$checked" != "$pushed" ]; then
+              echo "::error::the registry gives '$checked' for checked-$GITHUB_SHA, but '$pushed' was pushed"
+              exit 1
+            fi
+          fi
+          if [ -z "$built" ]; then
+            # --prefer-index=false copies a single image manifest as it is;
+            # without it buildx wraps it in a new index with another digest.
+            docker buildx imagetools create --prefer-index=false --tag "$IMAGE:$TAG" "$IMAGE@$checked"
+            built="$(digest_of "$IMAGE:$TAG" "$missing")"
+          fi
+          if [ "$built" != "$checked" ]; then
+            echo "::error::$TAG gives '$built' but checked-$GITHUB_SHA gives '$checked'. The owner must look at both in the package and delete them before a retry."
+            exit 1
+          fi
+          {
+            echo "### Release build"
+            echo
+            echo "- tag: \`$IMAGE:$TAG\`"
+            echo "- also: \`$mark\`"
+            echo "- digest: \`$checked\`"
+          } >> "$GITHUB_STEP_SUMMARY"

@@ -1,6 +1,9 @@
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { gunzipSync } from "node:zlib";
 import { PassThrough } from "node:stream";
+import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   AccountExportStatus,
@@ -27,6 +30,7 @@ vi.mock("@/lib/outbox/enqueue", () => ({
 
 import {
   createAccountExportBuildHandler,
+  buildArchive,
   writeChunk,
 } from "@/lib/account-export/outbox-handler";
 import { accountExportTimeoutMs } from "@/lib/account-export/constants";
@@ -89,7 +93,7 @@ function fakePrisma(
       },
     ),
   };
-  const emptyPage = vi.fn().mockResolvedValue([]);
+  const emptyPage = () => vi.fn().mockResolvedValue([]);
   const client = {
     accountExport,
     user: {
@@ -104,35 +108,40 @@ function fakePrisma(
         updatedAt: new Date("2026-01-01T00:00:00.000Z"),
       }),
     },
-    workspace: { findMany: emptyPage },
-    canvas: { findMany: emptyPage },
-    canvasItem: { findMany: emptyPage },
-    canvasVersion: { findMany: emptyPage },
-    itemPageCopy: { findMany: emptyPage },
-    itemPageCapture: { findMany: emptyPage },
-    itemTranscript: { findMany: emptyPage },
-    itemVideoNote: { findMany: emptyPage },
-    canvasShare: { findMany: emptyPage },
-    comment: { findMany: emptyPage },
-    activity: { findMany: emptyPage },
-    notificationPreference: { findMany: emptyPage },
+    workspace: { findMany: emptyPage() },
+    canvas: { findMany: emptyPage() },
+    canvasItem: { findMany: emptyPage() },
+    canvasVersion: { findMany: emptyPage() },
+    itemPlacement: { findMany: emptyPage() },
+    itemConnection: { findMany: emptyPage() },
+    itemReminder: { findMany: emptyPage() },
+    itemPageCopy: { findMany: emptyPage() },
+    itemPageCapture: { findMany: emptyPage() },
+    itemTranscript: { findMany: emptyPage() },
+    itemVideoNote: { findMany: emptyPage() },
+    canvasShare: { findMany: emptyPage() },
+    comment: { findMany: emptyPage() },
+    activity: { findMany: emptyPage() },
+    notificationPreference: { findMany: emptyPage() },
     uploadAsset: {
-      findMany: vi.fn().mockResolvedValue(
-        options.withUpload
-          ? [
-              {
-                id: "asset-1",
-                canvasId: "canvas-1",
-                storageKey: "uploads/user/asset-1",
-                storageMode: "local",
-                filename: "note.txt",
-                mimeType: "text/plain",
-                size: 5,
-                status: UploadAssetStatus.ACTIVE,
-                createdAt: new Date("2026-08-29T12:00:00.000Z"),
-              },
-            ]
-          : [],
+      findMany: vi.fn().mockImplementation(async (query) =>
+        query.cursor
+          ? []
+          : options.withUpload
+            ? [
+                {
+                  id: "asset-1",
+                  canvasId: "canvas-1",
+                  storageKey: "uploads/user/asset-1",
+                  storageMode: "local",
+                  filename: "note.txt",
+                  mimeType: "text/plain",
+                  size: 5,
+                  status: UploadAssetStatus.ACTIVE,
+                  createdAt: new Date("2026-08-29T12:00:00.000Z"),
+                },
+              ]
+            : [],
       ),
     },
     $transaction: vi.fn(async (callback: (tx: unknown) => unknown) =>
@@ -211,7 +220,7 @@ describe("account export outbox handler", () => {
     );
     expect(completion?.[0].data).toMatchObject({
       byteSize: BigInt(storage.written.length),
-      sha256: expect.stringMatching(/^[a-f0-9]{64}$/),
+      sha256: createHash("sha256").update(storage.written).digest("hex"),
       manifest: expect.objectContaining({ formatVersion: 2 }),
     });
     expect(outbox.enqueue).toHaveBeenCalledWith(
@@ -228,14 +237,16 @@ describe("account export outbox handler", () => {
     >;
     raw.itemTranscript!.findMany = vi
       .fn()
-      .mockResolvedValue([
+      .mockResolvedValueOnce([
         { itemId: "item-1", url: "https://youtu.be/x", text: "0:05 Words" },
-      ]);
+      ])
+      .mockResolvedValue([]);
     raw.itemVideoNote!.findMany = vi
       .fn()
-      .mockResolvedValue([
+      .mockResolvedValueOnce([
         { id: "note-1", itemId: "item-1", seconds: 65, text: "Key point" },
-      ]);
+      ])
+      .mockResolvedValue([]);
 
     await createAccountExportBuildHandler(client)(job());
 
@@ -261,6 +272,183 @@ describe("account export outbox handler", () => {
         where: { item: { canvas: { userId } } },
       }),
     );
+  });
+
+  it("streams large version snapshots before loading their bodies and preserves their JSON", async () => {
+    const { client } = fakePrisma();
+    const snapshot = JSON.stringify({
+      items: [{ text: "large 🙂 history ".repeat(40_000) }],
+    });
+    const points = Array.from(snapshot);
+    let versionSent = false;
+    vi.mocked(client.canvasVersion.findMany).mockImplementation(
+      async (query: any) => {
+        if (versionSent) return [];
+        versionSent = true;
+        // Model the old query actually returning the full body.
+        return [
+          {
+            id: "version-1",
+            canvasId: "canvas-1",
+            name: "Saved",
+            ...(query.select.snapshot
+              ? { snapshot: JSON.parse(snapshot) }
+              : {}),
+          },
+        ] as never;
+      },
+    );
+    const query = vi.fn(
+      async (_strings: TemplateStringsArray, ...values: any[]) => {
+        const [offset, size] = values;
+        return [
+          { chunk: points.slice(offset - 1, offset - 1 + size).join("") },
+        ];
+      },
+    );
+    client.$queryRaw = query as never;
+    await createAccountExportBuildHandler(client)(job());
+    expect(client.canvasVersion.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        select: expect.not.objectContaining({ snapshot: true }),
+      }),
+    );
+    expect(query.mock.calls.length).toBeGreaterThan(2);
+    const records = gunzipSync(storage.written)
+      .toString()
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line));
+    expect(
+      records.find((row) => row.recordType === "canvasVersion").value.snapshot,
+    ).toEqual(JSON.parse(snapshot));
+    for (const [_strings, ...values] of query.mock.calls) {
+      expect(values).toContain(userId);
+      expect(values[1]).toBeLessThanOrEqual(256 * 1024);
+    }
+  });
+
+  it("exports placements, connections and personal reminders within their ownership boundaries", async () => {
+    const { client } = fakePrisma();
+    for (const [delegate, row] of [
+      [
+        client.itemPlacement,
+        {
+          id: "placement-1",
+          itemId: "item-1",
+          canvasId: "canvas-1",
+          positionX: 10,
+        },
+      ],
+      [
+        client.itemConnection,
+        {
+          id: "connection-1",
+          fromId: "item-1",
+          toId: "item-2",
+          label: "Because",
+        },
+      ],
+      [
+        client.itemReminder,
+        { id: "reminder-1", userId, itemId: "item-1", remindAt: new Date() },
+      ],
+    ] as const) {
+      vi.mocked(delegate.findMany)
+        .mockResolvedValueOnce([row] as never)
+        .mockResolvedValue([]);
+    }
+    await createAccountExportBuildHandler(client)(job());
+    const records = gunzipSync(storage.written)
+      .toString()
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line));
+    for (const recordType of [
+      "itemPlacement",
+      "itemConnection",
+      "itemReminder",
+    ]) {
+      expect(records).toContainEqual(expect.objectContaining({ recordType }));
+    }
+    expect(client.itemPlacement.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { canvas: { userId }, item: { canvas: { userId } } },
+      }),
+    );
+    expect(client.itemReminder.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { userId } }),
+    );
+    expect(client.itemConnection.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          canvas: { userId },
+          fromItem: { canvas: { userId } },
+          toItem: { canvas: { userId } },
+        },
+      }),
+    );
+  });
+
+  it("cancels between snapshot slices without uploading a partial archive", async () => {
+    const { client, accountExport } = fakePrisma();
+    vi.mocked(client.canvasVersion.findMany).mockResolvedValueOnce([
+      { id: "version-1" },
+    ] as never);
+    const query = vi.fn(async () => {
+      accountExport.findUnique.mockResolvedValueOnce({
+        status: AccountExportStatus.CANCELLED,
+        cancelRequestedAt: new Date(),
+      } as never);
+      return [{ chunk: '{"text":"' }];
+    });
+    client.$queryRaw = query as never;
+    await createAccountExportBuildHandler(client)(job());
+    expect(query).toHaveBeenCalledTimes(1);
+    expect(storage.write).not.toHaveBeenCalled();
+    expect(accountExport.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          status: AccountExportStatus.CANCELLED,
+        }),
+      }),
+    );
+  });
+
+  it("allows an operator to export all records beyond hosted size limits to a private file", async () => {
+    const { client } = fakePrisma();
+    const directory = await mkdtemp(join(tmpdir(), "memoria-export-test-"));
+    try {
+      await expect(
+        buildArchive(client, {
+          exportId,
+          userId,
+          outputPath: join(directory, "limited.gz"),
+          budgets: { maxUncompressedBytes: 16, maxArchiveBytes: 16 },
+        }),
+      ).rejects.toThrow("input budget");
+      const outputPath = join(directory, "full.gz");
+      const result = await buildArchive(client, {
+        exportId,
+        userId,
+        outputPath,
+        budgets: {
+          maxUncompressedBytes: Number.MAX_SAFE_INTEGER,
+          maxArchiveBytes: Number.MAX_SAFE_INTEGER,
+        },
+      });
+      const archive = await readFile(outputPath);
+      expect(result.sha256).toBe(
+        createHash("sha256").update(archive).digest("hex"),
+      );
+      expect(gunzipSync(archive).toString()).toContain(
+        '"recordType":"manifestEnd"',
+      );
+      expect((await stat(outputPath)).mode & 0o777).toBe(0o600);
+      expect(storage.write).not.toHaveBeenCalled();
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
   });
 
   it("does not restart a fresh running delivery", async () => {
@@ -300,6 +488,37 @@ describe("account export outbox handler", () => {
       data: { status: AccountExportStatus.RUNNING },
     });
     expect(storage.write).toHaveBeenCalled();
+  });
+
+  it("does not install an older archive after another attempt takes ownership", async () => {
+    const { client, accountExport } = fakePrisma();
+    const update = accountExport.updateMany.getMockImplementation()!;
+    let currentStartedAt: Date | undefined;
+    accountExport.updateMany.mockImplementation(async (query: any) => {
+      if (query.data.status === AccountExportStatus.RUNNING) {
+        currentStartedAt = query.data.startedAt;
+      }
+      if (
+        query.data.status === AccountExportStatus.COMPLETED &&
+        query.where.startedAt &&
+        query.where.startedAt.getTime() !== currentStartedAt?.getTime()
+      )
+        return { count: 0 };
+      return update(query);
+    });
+    const write = storage.write.getMockImplementation()!;
+    storage.write.mockImplementationOnce(async (...args) => {
+      await write(...args);
+      // A newer delivery takes the RUNNING row while this upload finishes.
+      currentStartedAt = new Date(currentStartedAt!.getTime() + 1_000);
+    });
+    await createAccountExportBuildHandler(client)(job());
+    expect(storage.remove).toHaveBeenCalledWith(
+      "local",
+      `account-exports/${userId}/${exportId}/cljobxxxxxxxxxxxxxxxxxxxx-1.jsonl.gz`,
+      undefined,
+    );
+    expect(outbox.enqueue).not.toHaveBeenCalled();
   });
 
   it("stops between bounded pages when cancellation is requested", async () => {

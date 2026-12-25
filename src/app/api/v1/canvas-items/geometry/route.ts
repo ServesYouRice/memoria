@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/db";
+import { visibleItemTypeWhere } from "@/lib/polls/availability";
 import { requireAuth, requireCanvasAccess } from "@/lib/api/auth";
 import { withApiHandler } from "@/lib/api/route-handler";
 import { LAUNCH_LIMITS } from "@/lib/policy/launch-limits";
@@ -17,7 +18,7 @@ export const GET = withApiHandler(async (request: Request) => {
   await requireCanvasAccess(canvasId, userId, email, "VIEW");
 
   const items = await prisma.canvasItem.findMany({
-    where: { canvasId, deletedAt: null, type: { not: "POLL" } },
+    where: { canvasId, deletedAt: null, type: visibleItemTypeWhere() },
     orderBy: [{ zIndex: "asc" }, { id: "asc" }],
     take: LAUNCH_LIMITS.itemsPerCanvas + 1,
     select: {

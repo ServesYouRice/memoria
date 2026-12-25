@@ -22,7 +22,16 @@ export const POST = withAuthValidation(
   },
 );
 
-/** IMP-101 — the canvases and tags a question can be limited to. */
-export const GET = withAuth(async (_request, session) =>
-  NextResponse.json(await listAskScopeChoices(session.user.id)),
-);
+/**
+ * IMP-101 — the canvases and tags a question can be limited to. `canvasId`
+ * adds that canvas when it is the caller's own and not already listed
+ * (IMP-163).
+ */
+export const GET = withAuth(async (request, session) => {
+  const canvasId = new URL(request.url).searchParams.get("canvasId");
+  return NextResponse.json(
+    canvasId && canvasId.length <= 64
+      ? await listAskScopeChoices(session.user.id, canvasId)
+      : await listAskScopeChoices(session.user.id),
+  );
+});

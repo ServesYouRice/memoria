@@ -496,7 +496,13 @@ export class CanvasDocumentSession {
       return;
     }
     this.waitingForNetwork = false;
-    const provider: HocuspocusProvider = new HocuspocusProvider({
+    // Declared first: the provider reports its first status while its
+    // constructor still runs. Until it is assigned, every callback below takes
+    // the provider for one that is not in use. An error thrown there would
+    // count as a failed attempt, and a second later the provider would drop
+    // the working connection and dial again.
+    let provider: HocuspocusProvider | undefined = undefined;
+    provider = new HocuspocusProvider({
       url: this.options.url,
       name: this.canvasId,
       document: this.doc,

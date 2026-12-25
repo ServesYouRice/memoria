@@ -26,6 +26,9 @@
  * - token, accessToken, refreshToken
  * - secret, apiKey, authorization
  *
+ * Email addresses inside any logged text, error messages included, become
+ * `[EMAIL]`. Log a user or delivery id instead.
+ *
  * @example
  * ```typescript
  * import { logger } from '@/lib/logger';
@@ -57,6 +60,10 @@ type RequestIdGlobal = typeof globalThis & {
 const SECRET_FIELD =
   /^(password|passwordhash|token|accesstoken|refreshtoken|secret|apikey|authorization|cookie)$/i;
 
+/** An email address; the last part must be letters, so `name@1.2.3` in a path stays. */
+const EMAIL_ADDRESS =
+  /[A-Za-z0-9._%+'-]{1,64}@(?:[A-Za-z0-9-]{1,63}\.){1,8}[A-Za-z]{2,63}/g;
+
 export function sanitizeLogValue(
   value: unknown,
   seen = new WeakSet<object>(),
@@ -75,7 +82,8 @@ export function sanitizeLogValue(
       .replace(
         /((?:password|token|secret|api[_-]?key|authorization|cookie)\s*[=:]\s*)\S+/gi,
         "$1[REDACTED]",
-      );
+      )
+      .replace(EMAIL_ADDRESS, "[EMAIL]");
   }
   if (!value || typeof value !== "object") return value;
   if (seen.has(value)) return "[Circular]";

@@ -219,13 +219,13 @@ export async function sendEmail(
       from: config.from,
     });
     logger.info(
-      { to: options.to, subject: options.subject },
+      { deliveryId: options.deliveryId, subject: options.subject },
       "Email sent successfully",
     );
   } catch (error) {
     incrementOperationalCounter("email_delivery_failures_total");
     logger.error(
-      { error, to: options.to, subject: options.subject },
+      { error, deliveryId: options.deliveryId, subject: options.subject },
       "Failed to send email",
     );
     throw error;
@@ -252,7 +252,7 @@ export async function sendPasswordResetEmail(
     signal,
   });
 
-  logger.info({ email: to.email }, "Password reset email sent");
+  logger.info({ deliveryId }, "Password reset email sent");
 }
 
 /**
@@ -275,7 +275,7 @@ export async function sendEmailVerification(
     signal,
   });
 
-  logger.info({ email: to.email }, "Email verification sent");
+  logger.info({ deliveryId }, "Email verification sent");
 }
 
 /**
@@ -294,7 +294,7 @@ export async function sendWelcomeEmail(
     html: template.html,
   });
 
-  logger.info({ email: to.email }, "Welcome email sent");
+  logger.info("Welcome email sent");
 }
 
 /**

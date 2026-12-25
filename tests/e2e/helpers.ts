@@ -24,16 +24,19 @@ interface CapturedMessage {
  * type into or click them early, and the input or click is then lost.
  */
 export async function hydrated(locator: Locator) {
+  // While a page streams in, React can keep the server's copy hidden beside the
+  // one on screen for a moment; only the one on screen counts.
+  const shown = locator.filter({ visible: true });
   await expect
     .poll(
       () =>
-        locator.evaluate((element) =>
+        shown.evaluate((element) =>
           Object.keys(element).some((key) => key.startsWith("__reactProps$")),
         ),
       { timeout: 15_000 },
     )
     .toBe(true);
-  return locator;
+  return shown;
 }
 
 export function uniqueEmail(prefix: string) {
@@ -120,6 +123,8 @@ export async function registerAndVerify(
   );
   const verificationUrl = new URL(capturedLink(message, "/auth/verify-email"));
   await page.goto(`${verificationUrl.pathname}${verificationUrl.search}`);
+  // Opening the link spends nothing; the person confirms (IMP-168).
+  await page.getByRole("button", { name: "Verify my email" }).click();
   await expect(page).toHaveURL(/\/auth\/login\?verified=1/, {
     timeout: 15_000,
   });

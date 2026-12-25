@@ -20,6 +20,7 @@ import {
   findExistingLinks,
   normalizeLinkUrl,
 } from "@/lib/services/duplicates";
+import { privateInboxForCapture } from "@/lib/services/inbox-destination";
 
 export const POST = withApiHandler(
   withValidation(
@@ -42,32 +43,12 @@ export const POST = withApiHandler(
       let targetCanvasId = canvasId;
 
       if (!targetCanvasId) {
-        // Find "Inbox" or "Unsorted" or first canvas
-        const inbox = await prisma.canvas.findFirst({
-          where: { userId: user.id, name: "Inbox", deletedAt: null },
-        });
-
-        if (inbox) {
-          targetCanvasId = inbox.id;
-        } else {
-          // Find first
-          const first = await prisma.canvas.findFirst({
-            where: { userId: user.id, deletedAt: null },
-            orderBy: { createdAt: "asc" },
-          });
-          if (first) {
-            targetCanvasId = first.id;
-          } else {
-            // Create Inbox
-            const newInbox = await prisma.canvas.create({
-              data: {
-                userId: user.id,
-                name: "Inbox",
-              },
-            });
-            targetCanvasId = newInbox.id;
-          }
-        }
+        // The person's private Inbox (IMP-162): found by id, created when
+        // missing, never another canvas and never one others can see.
+        const inbox = await prisma.$transaction((tx) =>
+          privateInboxForCapture(tx, user.id, { create: true }),
+        );
+        targetCanvasId = inbox!.id;
       }
 
       // Verify canvas ownership if ID provided

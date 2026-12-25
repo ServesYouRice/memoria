@@ -25,8 +25,14 @@ describe("supported Node runtime", () => {
     expect(gate).toContain("export const PNPM_VERSION = '11.29.1';");
   });
 
-  it("keeps no hosted CI workflow that runs on push", () => {
-    expect(existsSync(".github/workflows")).toBe(false);
+  it("builds both image stages from one base, pinned by digest", () => {
+    const dockerfile = readFileSync("Dockerfile", "utf8");
+    const bases = [...dockerfile.matchAll(/^FROM (node:\S+) AS/gm)].map(
+      (match) => match[1],
+    );
+    expect(bases).toHaveLength(2);
+    expect(new Set(bases).size).toBe(1);
+    expect(bases[0]).toMatch(/@sha256:[0-9a-f]{64}$/);
   });
 });
 
@@ -75,6 +81,17 @@ describe("production runtime image contents", () => {
     }
 
     expect(missing).toEqual([]);
+  });
+
+  it("carries its commit as the revision label and the app's release", () => {
+    const dockerfile = readFileSync("Dockerfile", "utf8");
+    const runtimeStage = dockerfile.slice(dockerfile.indexOf("AS runtime"));
+
+    expect(runtimeStage).toMatch(/^ARG REVISION=""$/m);
+    expect(runtimeStage).toContain(
+      'org.opencontainers.image.revision="${REVISION}"',
+    );
+    expect(runtimeStage).toMatch(/^ENV SENTRY_RELEASE="\$\{REVISION\}"$/m);
   });
 
   it("takes pending Alpine fixes and leaves no npm for the release scan to find", () => {

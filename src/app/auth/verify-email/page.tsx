@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState, Suspense } from "react";
+import React, { useRef, useState, Suspense } from "react";
 import NextLink from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
@@ -17,6 +17,7 @@ import { VerificationResendForm } from "@/features/auth/components/VerificationR
 const HEADLINE = "One quick check, then you are in.";
 
 type VerificationState =
+  | "ready"
   | "loading"
   | "success"
   | "expired"
@@ -41,7 +42,9 @@ function classifyVerificationFailure(
   return "error";
 }
 
-function stateCopy(state: Exclude<VerificationState, "loading" | "success">) {
+function stateCopy(
+  state: Exclude<VerificationState, "ready" | "loading" | "success">,
+) {
   switch (state) {
     case "expired":
       return "This verification link has expired. Request a new link below.";
@@ -60,46 +63,73 @@ function VerifyEmailContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const token = searchParams.get("token");
-  const [state, setState] = useState<VerificationState>("loading");
+  // The link is used only when the person presses the button (IMP-168):
+  // opening, previewing or refreshing the page sends nothing, so a mail
+  // scanner or link preview cannot spend the single-use token.
+  const [state, setState] = useState<VerificationState>(
+    token ? "ready" : "invalid",
+  );
+  const submitted = useRef(false);
 
-  useEffect(() => {
-    if (!token) {
-      setState("invalid");
-      return;
-    }
-
-    const verifyEmail = async () => {
-      try {
-        const response = await fetch("/api/v1/auth/verify-email", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ token }),
-        });
-        const data = (await response.json().catch(() => ({}))) as Record<
-          string,
-          unknown
-        >;
-        if (!response.ok) {
-          setState(classifyVerificationFailure(response.status, data));
-          return;
-        }
-        setState("success");
-        window.setTimeout(() => router.push("/auth/login?verified=1"), 1200);
-      } catch {
-        setState("error");
+  const verifyEmail = async () => {
+    if (!token || submitted.current) return;
+    submitted.current = true;
+    setState("loading");
+    try {
+      const response = await fetch("/api/v1/auth/verify-email", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ token }),
+      });
+      const data = (await response.json().catch(() => ({}))) as Record<
+        string,
+        unknown
+      >;
+      if (!response.ok) {
+        setState(classifyVerificationFailure(response.status, data));
+        return;
       }
-    };
+      setState("success");
+      window.setTimeout(() => router.push("/auth/login?verified=1"), 1200);
+    } catch {
+      setState("error");
+    }
+  };
 
-    void verifyEmail();
-  }, [token, router]);
-
-  if (state === "loading") {
+  if (state === "ready" || state === "loading") {
+    const busy = state === "loading";
     return (
       <AuthLayout headline={HEADLINE}>
         <Box sx={{ textAlign: "center" }}>
-          <CircularProgress sx={{ mb: 2 }} />
-          <Typography variant="h6" component="h1">
-            Verifying your email…
+          <Typography
+            variant="h4"
+            component="h1"
+            gutterBottom
+            sx={{ fontWeight: 600 }}
+          >
+            Verify your email
+          </Typography>
+          <Typography variant="body1" sx={{ color: "text.secondary", mb: 3 }}>
+            Press the button to finish setting up your account.
+          </Typography>
+          <Button
+            variant="contained"
+            size="large"
+            disabled={busy}
+            aria-busy={busy}
+            onClick={() => void verifyEmail()}
+            startIcon={
+              busy ? <CircularProgress size={18} color="inherit" /> : undefined
+            }
+          >
+            Verify my email
+          </Button>
+          <Typography
+            role="status"
+            variant="body2"
+            sx={{ mt: 2, color: "text.secondary", minHeight: "1.5em" }}
+          >
+            {busy ? "Verifying your email…" : ""}
           </Typography>
         </Box>
       </AuthLayout>

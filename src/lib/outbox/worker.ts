@@ -11,6 +11,7 @@ import {
 import { OutboxDeferError, type OutboxHandlers } from "./types";
 import { incrementOperationalCounter } from "@/lib/operations/runtime-metrics";
 import { withSpan } from "@/lib/telemetry/tracing";
+import { outboxJobClass } from "./job-class";
 
 const logger = createLogger("outbox-worker");
 
@@ -61,7 +62,25 @@ export async function runOutboxWorker(options: {
   const pollMs = options.pollMs || 1000;
   const leaseMs = options.leaseMs || 30_000;
   const handlerTimeoutMs = options.handlerTimeoutMs || 15_000;
-  const concurrency = Math.max(1, options.concurrency || 4);
+  const types = Object.keys(options.handlers);
+  const urgentTypes = types.filter(
+    (type) => outboxJobClass(type) === "urgentMail",
+  );
+  const backgroundTypes = types.filter(
+    (type) => outboxJobClass(type) === "background",
+  );
+  const mixed = urgentTypes.length > 0 && backgroundTypes.length > 0;
+  // A mixed worker needs one slot per class, even in a one-slot profile.
+  const concurrency = Math.max(mixed ? 2 : 1, options.concurrency || 4);
+  const capacities = {
+    urgentMail: urgentTypes.length ? (mixed ? 1 : concurrency) : 0,
+    background: backgroundTypes.length
+      ? mixed
+        ? concurrency - 1
+        : concurrency
+      : 0,
+  };
+  const running = { urgentMail: 0, background: 0 };
   const claimLimit = Math.min(
     Math.max(1, options.batchSize || concurrency),
     concurrency,
@@ -207,6 +226,8 @@ export async function runOutboxWorker(options: {
   type ClaimedJob = Awaited<ReturnType<typeof claimOutboxJobs>>[number];
   const inFlight = new Set<Promise<void>>();
   const start = (job: ClaimedJob) => {
+    const jobClass = outboxJobClass(job.type);
+    running[jobClass] += 1;
     // A failed state write (complete/fail) must never end the worker: the
     // job keeps its lease until it expires, and normal reclaim retries it.
     const run: Promise<void> = withSpan(
@@ -226,6 +247,7 @@ export async function runOutboxWorker(options: {
       })
       .finally(() => {
         inFlight.delete(run);
+        running[jobClass] -= 1;
       });
     inFlight.add(run);
   };
@@ -239,14 +261,25 @@ export async function runOutboxWorker(options: {
       continue;
     }
 
-    let jobs: ClaimedJob[];
+    const jobs: ClaimedJob[] = [];
     try {
-      jobs = await claimOutboxJobs(options.prisma, {
-        owner,
-        limit: Math.min(claimLimit, free),
-        leaseMs,
-        types: Object.keys(options.handlers),
-      });
+      for (const [jobClass, classTypes] of [
+        ["urgentMail", urgentTypes],
+        ["background", backgroundTypes],
+      ] as const) {
+        if (options.signal.aborted) break;
+        const available = capacities[jobClass] - running[jobClass];
+        if (available <= 0) continue;
+        const claimed = await claimOutboxJobs(options.prisma, {
+          owner,
+          limit: Math.min(claimLimit, available),
+          leaseMs,
+          types: [...classTypes],
+        });
+        // Start immediately: a later class's claim can fail after this lease.
+        for (const job of claimed) start(job);
+        jobs.push(...claimed);
+      }
     } catch (error) {
       incrementOperationalCounter("outbox_poll_failures_total");
       logger.warn({ error, owner }, "Outbox claim failed");
@@ -254,7 +287,6 @@ export async function runOutboxWorker(options: {
       continue;
     }
 
-    for (const job of jobs) start(job);
     if (jobs.length < free) {
       // The queue is drained for now: poll again later, or sooner when a
       // running job frees its slot.
