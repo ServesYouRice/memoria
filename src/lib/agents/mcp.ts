@@ -89,6 +89,7 @@ import {
   normalizeAgentItemWriteData,
   rejectSuggestion,
   revertChangeSet,
+  assertAgentMayRevertChangeSet,
   assertChangeSetWithinCanvasScope,
 } from "@/lib/agents/service-core";
 import { requireExternalWebhookExecution } from "@/lib/agents/external-delivery-policy";
@@ -1086,6 +1087,15 @@ export async function executeMcpTool(
         agentProfile,
         changeSetId,
       });
+      // As on the REST route: an agent undoes its own changes only; undo of
+      // everything is the owner's right.
+      if (context.actorType !== "user") {
+        await assertAgentMayRevertChangeSet({
+          userId: context.userId,
+          agentProfile,
+          changeSetId,
+        });
+      }
       return createTextResult(await revertChangeSet({ actor, changeSetId }));
     }
     case "actions.create_checkpoint": {
