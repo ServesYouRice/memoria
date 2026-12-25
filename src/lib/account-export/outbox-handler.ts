@@ -25,6 +25,7 @@ import {
   ACCOUNT_EXPORT_EXCLUSIONS,
   ACCOUNT_EXPORT_FORMAT_VERSION,
   ACCOUNT_EXPORT_PAGE_SIZE,
+  ACCOUNT_EXPORT_RETENTION_MS,
   ACCOUNT_EXPORT_SNAPSHOT_CHARS,
   ACCOUNT_EXPORT_SCOPES,
   accountExportBudgets,
@@ -756,6 +757,12 @@ export function createAccountExportBuildHandler(
         metadata.size,
         context?.signal,
       );
+      // The 24 hours start when the archive is ready, not when it was asked
+      // for: a long wait in the queue must not eat the time to download it.
+      const completedAt = new Date();
+      const expiresAt = new Date(
+        completedAt.getTime() + ACCOUNT_EXPORT_RETENTION_MS,
+      );
       const installation = await prisma.$transaction(async (tx) => {
         const update = await tx.accountExport.updateMany({
           where: {
@@ -770,7 +777,8 @@ export function createAccountExportBuildHandler(
             byteSize: BigInt(result.byteSize),
             sha256: result.sha256,
             manifest: result.manifest as unknown as Prisma.InputJsonValue,
-            completedAt: new Date(),
+            completedAt,
+            expiresAt,
             lastError: null,
           },
         });
@@ -793,7 +801,7 @@ export function createAccountExportBuildHandler(
         await enqueueOutboxJob(tx, {
           type: "account-export.delete",
           dedupeKey: `account-export.delete:${exportId}`,
-          nextRunAt: exportRecord.expiresAt,
+          nextRunAt: expiresAt,
           payload: {
             exportId,
             storageMode: exportRecord.storageMode,

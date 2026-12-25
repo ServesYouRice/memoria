@@ -33,7 +33,10 @@ import {
   buildArchive,
   writeChunk,
 } from "@/lib/account-export/outbox-handler";
-import { accountExportTimeoutMs } from "@/lib/account-export/constants";
+import {
+  ACCOUNT_EXPORT_RETENTION_MS,
+  accountExportTimeoutMs,
+} from "@/lib/account-export/constants";
 import { OutboxDeferError } from "@/lib/outbox/types";
 
 const exportId = "clexportxxxxxxxxxxxxxxxxx";
@@ -223,9 +226,21 @@ describe("account export outbox handler", () => {
       sha256: createHash("sha256").update(storage.written).digest("hex"),
       manifest: expect.objectContaining({ formatVersion: 2 }),
     });
+    // The time to download starts when the archive is ready, not when it was
+    // asked for, and the file is deleted at that same moment.
+    const { completedAt, expiresAt } = completion![0].data as unknown as {
+      completedAt: Date;
+      expiresAt: Date;
+    };
+    expect(expiresAt.getTime() - completedAt.getTime()).toBe(
+      ACCOUNT_EXPORT_RETENTION_MS,
+    );
     expect(outbox.enqueue).toHaveBeenCalledWith(
       expect.anything(),
-      expect.objectContaining({ type: "account-export.delete" }),
+      expect.objectContaining({
+        type: "account-export.delete",
+        nextRunAt: expiresAt,
+      }),
     );
   });
 
