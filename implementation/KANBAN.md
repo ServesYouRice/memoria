@@ -37,12 +37,15 @@ CHK-ME-1 to CHK-ME-3).
 | Card | Outcome | Depends |
 | ---- | ------- | ------- |
 | [IMP-159](tasks/IMP-159.md) | Moving between pages keeps the top bar and shows a placeholder shaped like the page; pop-up messages are styled in production | |
+| [IMP-180](tasks/IMP-180.md) | The canvas header says why edits are not syncing: signed out, too large, or refused | |
+| [IMP-181](tasks/IMP-181.md) | Canvas cards show who can see a canvas; the share window explains access to earlier versions | |
+| [IMP-182](tasks/IMP-182.md) | On phones a recent canvas and quick capture are visible without scrolling | |
 
 ## WAITING
 
 | Card | Outcome | Depends |
 | ---- | ------- | ------- |
-| [IMP-056](tasks/IMP-056.md) | Deploy Memoria on the k3s cluster (manifests merged in ServesYouRice/Infra#4; secrets and staging release open) | DEC-004 |
+| [IMP-056](tasks/IMP-056.md) | Deploy Memoria on the k3s cluster (staging runs since 2026-12-16; production, the restore drill and the second copy of uploads are open) | DEC-004 |
 | [IMP-110](tasks/IMP-110.md) | Optional full copy of saved pages (built; needs a real-browser run) | DEC-020 |
 | [IMP-119](tasks/IMP-119.md) | Settings page shows one copy of each field while it loads | DEC-022 |
 | [IMP-140](tasks/IMP-140.md) | Press and hold opens an item's menu on touch screens (built; needs a real iPhone check) | DEC-021 |
