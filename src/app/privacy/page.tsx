@@ -52,8 +52,10 @@ export default function PrivacyPage() {
       <InfoSection title="Retention and control">
         You can edit or delete content, download a portable account export, and
         delete your account in Settings. Soft-deleted canvas items may remain
-        until the installation&apos;s retention cleanup runs. For a self-hosted
-        installation, contact its operator for backup and retention details.
+        until the installation&apos;s retention cleanup runs. That cleanup also
+        deletes ended sign-in sessions, and invitations 30 days after they were
+        used or ran out. For a self-hosted installation, contact its operator
+        for backup and retention details.
       </InfoSection>
     </PublicInfoPage>
   );

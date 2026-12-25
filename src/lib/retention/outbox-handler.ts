@@ -228,6 +228,10 @@ export function createMaintenanceRetentionHandler(
       deadlineAt,
       signal: context?.signal,
     });
+    const signInRemain = await pruneSignInRecords(prisma, {
+      deadlineAt,
+      signal: context?.signal,
+    });
     const outboxCutoff = new Date(
       Date.now() - COMPLETED_OUTBOX_RETENTION_DAYS * 86_400_000,
     );
@@ -240,10 +244,67 @@ export function createMaintenanceRetentionHandler(
         }),
       { deadlineAt, signal: context?.signal },
     );
-    if (keysRemain || candidatesRemain || checkpointsRemain || outboxRemain) {
+    if (
+      keysRemain ||
+      candidatesRemain ||
+      checkpointsRemain ||
+      signInRemain ||
+      outboxRemain
+    ) {
       await enqueueContinuation(prisma, job);
     }
   };
+}
+
+/** Invitations stay this long after they were answered, used or ran out. */
+export const ENDED_INVITATION_RETENTION_DAYS = 30;
+
+/**
+ * Deletes sessions that ran out (they hold an IP address and a browser) and
+ * invitations that ended ENDED_INVITATION_RETENTION_DAYS ago (they hold an
+ * email address). A live session or an open invitation never matches, so a
+ * rerun is a no-op. Returns whether work may remain.
+ */
+export async function pruneSignInRecords(
+  prisma: PrismaClient,
+  options: { deadlineAt: number; signal?: AbortSignal },
+) {
+  const now = new Date();
+  const cutoff = new Date(
+    now.getTime() - ENDED_INVITATION_RETENTION_DAYS * 86_400_000,
+  );
+  const sessions = await runBatchedRetention(
+    // The date is asked again on the deleted row: a session renewed since the
+    // inner read is kept.
+    () => prisma.$executeRaw`
+      DELETE FROM "Session" WHERE "expiresAt" < ${now} AND "id" IN (
+        SELECT "id" FROM "Session" WHERE "expiresAt" < ${now}
+        ORDER BY "expiresAt" ASC LIMIT ${RETENTION_BATCH_SIZE}
+      )
+    `,
+    options,
+  );
+  const shareInvitations = await runBatchedRetention(
+    () => prisma.$executeRaw`
+      DELETE FROM "CanvasShareInvitation" WHERE "id" IN (
+        SELECT "id" FROM "CanvasShareInvitation"
+        WHERE LEAST("respondedAt", "expiresAt") < ${cutoff}
+        LIMIT ${RETENTION_BATCH_SIZE}
+      )
+    `,
+    options,
+  );
+  const registrationInvites = await runBatchedRetention(
+    () => prisma.$executeRaw`
+      DELETE FROM "RegistrationInvite" WHERE "id" IN (
+        SELECT "id" FROM "RegistrationInvite"
+        WHERE LEAST("usedAt", "expiresAt") < ${cutoff}
+        LIMIT ${RETENTION_BATCH_SIZE}
+      )
+    `,
+    options,
+  );
+  return sessions || shareInvitations || registrationInvites;
 }
 
 /**
