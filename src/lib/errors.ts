@@ -12,7 +12,8 @@
 
 import { NextResponse } from "next/server";
 import { ZodError } from "zod";
-import { logger, redactTokenPath } from "@/lib/logger";
+import { logger } from "@/lib/logger";
+import { redactTokenPath } from "@/lib/logger/token-path";
 import { getRequestId } from "@/lib/api/request-context";
 import * as Sentry from "@sentry/nextjs";
 
