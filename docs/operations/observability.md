@@ -136,6 +136,27 @@ or repeated claim failure is critical. Provider timeouts and lease loss warn
 immediately. Inspect the protected outbox control, resolve the underlying
 provider/dependency issue, then replay only safe dead jobs.
 
+## Worker and scheduler heartbeat
+
+Owner: platform. The outbox worker, the capture worker and the scheduler
+answer no HTTP requests. While they make progress they touch a file at least
+every 30 seconds: `HEARTBEAT_FILE`, by default `/tmp/memoria-heartbeat`.
+`sh scripts/check-heartbeat.sh [seconds]` exits with 1 when that file is
+missing or older than the limit (120 seconds by default).
+
+- The file goes stale when the event loop is blocked, a claim on the queue
+  never returns, or a job still holds its slot a minute after its deadline.
+- It stays fresh while the database or the app refuses calls: a restart does
+  not fix those, and the outbox and readiness alerts cover them.
+
+The check needs a writable `/tmp`. Compose marks a stuck container
+`unhealthy` but does not restart it: run `docker compose restart <service>`.
+On Kubernetes use the check as an `exec` liveness probe (`DEPLOYMENT.md`),
+which restarts the container.
+
+The scheduler writes its errors as one JSON object per line, with the same
+`level`, `time`, `module` and `msg` fields as the other processes.
+
 ## Email
 
 Owner: delivery. Check the provider status and verified sender/domain, then run

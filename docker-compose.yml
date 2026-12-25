@@ -157,7 +157,15 @@ services:
       SCHEDULER_BASE_URL: http://app:3000
       BOOKMARK_REFRESH_INTERVAL_MS: ${BOOKMARK_REFRESH_INTERVAL_MS:-900000}
       VERSION_HISTORY_INTERVAL_MS: ${VERSION_HISTORY_INTERVAL_MS:-300000}
+    healthcheck:
+      test: ['CMD', 'sh', 'scripts/check-heartbeat.sh']
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
     read_only: true
+    tmpfs:
+      - /tmp
 
   outbox-worker:
     image: ${MEMORIA_IMAGE:-memoria:local}
@@ -210,7 +218,16 @@ services:
       OUTBOX_CONCURRENCY: ${OUTBOX_CONCURRENCY:-4}
       PAGE_CAPTURE: ${PAGE_CAPTURE:-false}
       OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+    healthcheck:
+      test: ['CMD', 'sh', 'scripts/check-heartbeat.sh']
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
     read_only: true
+    # The heartbeat, and the files of an account export while it is built.
+    tmpfs:
+      - /tmp
 
   # Optional (IMP-110): keeps a picture and a PDF of each saved link. Off and
   # not started unless COMPOSE_PROFILES includes `capture` and PAGE_CAPTURE is
@@ -233,7 +250,8 @@ services:
       # The browser's own sandbox needs privileges the container does not
       # have; the container's limits below stand in for it.
       CAPTURE_BROWSER_NO_SANDBOX: 'true'
-    tmpfs:
+    # Replaces the worker's own /tmp; a second entry for it would not start.
+    tmpfs: !override
       - /tmp:size=512m
     shm_size: 512m
     mem_limit: ${CAPTURE_MEMORY_LIMIT:-1g}
