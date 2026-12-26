@@ -416,6 +416,74 @@ describe("offline canvas document session", () => {
     });
   });
 
+  it("says that edits were undone until the person has read it", async () => {
+    const { session } = await storeOnlineCopy();
+    session.createItem(shape(80));
+    latestProvider().config.onClose({
+      event: { reason: SYNC_CLOSE_REASONS.invalidUpdate },
+    });
+    await waitFor(() => session.getSnapshot().generation === 1);
+    expect(session.getSnapshot().discardedChanges).toBe("refused");
+    serverSyncs();
+    expect(session.getSnapshot().discardedChanges).toBe("refused");
+    session.dismissDiscardedChanges();
+    expect(session.getSnapshot().discardedChanges).toBeNull();
+
+    // Losing edit access undoes nothing when every edit is stored.
+    latestProvider().config.onAuthenticated({ scope: "readonly" });
+    await waitFor(() => session.getSnapshot().generation === 2);
+    expect(session.getSnapshot().discardedChanges).toBeNull();
+  });
+
+  it("says that edits were undone when edit access was taken away", async () => {
+    const { session } = await storeOnlineCopy();
+    session.createItem(shape(81));
+    latestProvider().config.onAuthenticated({ scope: "readonly" });
+    await waitFor(() => session.getSnapshot().generation === 1);
+    expect(session.getSnapshot().discardedChanges).toBe("access");
+  });
+
+  it("never brings a refused change back in another tab or after a reload", async () => {
+    const { session, itemId } = await storeOnlineCopy();
+    const other = open();
+    await waitFor(() => other.getSnapshot().restored);
+    const otherProvider = latestProvider();
+    const refused = session.createItem(shape(82));
+    await session.whenCached();
+    providers.created[0]!.config.onClose({
+      event: { reason: SYNC_CLOSE_REASONS.invalidUpdate },
+    });
+    await waitFor(() => session.getSnapshot().generation === 1);
+    await session.whenCached();
+    expect(other.hasItem(refused.id)).toBe(false);
+    expect(otherProvider.destroyed).toBe(false);
+    session.destroy();
+    other.destroy();
+
+    const reloaded = open();
+    await reloaded.whenCached();
+    await waitFor(() => latestProvider().config.document !== undefined);
+    expect(reloaded.hasItem(refused.id)).toBe(false);
+    expect(itemId).not.toBe(refused.id);
+  });
+
+  it("asks the sync server at once when the HTTP API says the login ended", async () => {
+    const { session } = await storeOnlineCopy();
+    const pending = session.createItem(shape(83));
+    const before = providers.created.length;
+    session.recheckSignIn();
+    session.recheckSignIn();
+    expect(providers.created.length).toBe(before + 1);
+    latestProvider().config.onAuthenticationFailed({
+      reason: SYNC_CLOSE_REASONS.signedOut,
+    });
+    await waitFor(() => session.getSnapshot().signedOut === true);
+    expect(session.hasItem(pending.id)).toBe(true);
+    expect(session.getSnapshot().unsavedChanges).toBeGreaterThan(0);
+    // The role did not change, so nobody has to ask for it again.
+    expect(session.getSnapshot().accessRevision).toBe(0);
+  });
+
   it("never opens another user's copy", async () => {
     const { session, itemId } = await storeOnlineCopy();
     session.destroy();

@@ -57,7 +57,12 @@ import {
 } from "@mui/icons-material";
 import { ShareDialog } from "./ShareDialog";
 import type { AutosaveStatus } from "@/lib/autosave/serialized-delta-queue";
-import { describeSaveStatus } from "@/features/canvas/save-status";
+import {
+  describeSaveStatus,
+  describeSyncProblem,
+  type SyncProblem,
+} from "@/features/canvas/save-status";
+import { SyncProblemNotice } from "./SyncProblemNotice";
 
 import { useThemeMode } from "@/lib/theme-context";
 import { MeetingTimer } from "./MeetingTimer";
@@ -212,6 +217,11 @@ export interface CanvasHeaderProps {
   offlineChanges?: number;
   /** The device copy could not be written: those edits are only in this tab. */
   deviceCopyFailed?: boolean;
+  /** Why edits do not sync; shown instead of the save status. */
+  syncProblem?: SyncProblem | null;
+  /** Edits the server has not stored, for the words of `syncProblem`. */
+  unsavedChanges?: number;
+  onDismissSyncProblem?: () => void;
   /** IMP-105: the shared timer, and whether this person may control it. */
   timer?: SharedTimerSnapshot | null;
   onTimerCommand?: (action: SharedTimerAction, durationMs: number) => void;
@@ -280,6 +290,9 @@ export function CanvasHeader({
   saveError,
   offlineChanges,
   deviceCopyFailed,
+  syncProblem = null,
+  unsavedChanges = 0,
+  onDismissSyncProblem,
   timer = null,
   onTimerCommand,
   canControlTimer = false,
@@ -506,19 +519,40 @@ export function CanvasHeader({
     />
   );
 
-  if (compact) {
-    const tap = { minWidth: 44, minHeight: 44 };
-    const saveDisplay = saveStatus
+  // The notice under the bar says the rest, so the label needs no tooltip.
+  const saveDisplay = syncProblem
+    ? {
+        label: describeSyncProblem(syncProblem, { unsavedChanges }).label,
+        tooltip: "",
+      }
+    : saveStatus
       ? describeSaveStatus(saveStatus, { offlineChanges, deviceCopyFailed })
       : null;
-    const saveDotColor =
-      saveStatus === "saved"
-        ? "success.main"
-        : saveStatus === "saving"
-          ? "info.main"
-          : saveStatus === "offline/retrying"
-            ? "warning.main"
-            : "error.main";
+  const saveTooltip = syncProblem ? "" : saveError || saveDisplay?.tooltip;
+  const saveColor =
+    syncProblem === "signedOut" || syncProblem === "tooLarge"
+      ? "warning"
+      : syncProblem
+        ? "error"
+        : saveStatus === "saved"
+          ? "success"
+          : saveStatus === "saving"
+            ? "info"
+            : saveStatus === "offline/retrying"
+              ? "warning"
+              : "error";
+  const syncNotice = syncProblem && (
+    <SyncProblemNotice
+      canvasId={canvasId}
+      problem={syncProblem}
+      unsavedChanges={unsavedChanges}
+      deviceCopyFailed={deviceCopyFailed}
+      onDismiss={onDismissSyncProblem}
+    />
+  );
+
+  if (compact) {
+    const tap = { minWidth: 44, minHeight: 44 };
     const run = (action: () => void) => () => {
       handleMenuClose();
       action();
@@ -693,7 +727,7 @@ export function CanvasHeader({
               </Typography>
             )}
             {saveDisplay && !showSearch && !isEditingName && (
-              <Tooltip title={saveError || saveDisplay.tooltip}>
+              <Tooltip title={saveTooltip}>
                 <Box
                   role="status"
                   aria-label={`Save status: ${saveDisplay.label}`}
@@ -702,7 +736,7 @@ export function CanvasHeader({
                     height: 10,
                     flexShrink: 0,
                     borderRadius: "50%",
-                    bgcolor: saveDotColor,
+                    bgcolor: `${saveColor}.main`,
                   }}
                 />
               </Tooltip>
@@ -770,6 +804,7 @@ export function CanvasHeader({
             onExternalClose={() => setTimerAnchor(null)}
           />
         </Toolbar>
+        {syncNotice}
 
         {canManageCanvas && (
           <ShareDialog
@@ -786,9 +821,6 @@ export function CanvasHeader({
   // IMP-084: wide screens keep the title and the view switch on the left;
   // people present, Share and one labelled "More" menu sit on the right.
   // Zoom, fit, grid and snap live in the canvas corner (CanvasViewControls).
-  const saveDisplay = saveStatus
-    ? describeSaveStatus(saveStatus, { offlineChanges, deviceCopyFailed })
-    : null;
   type MoreEntry = {
     key: string;
     group: CanvasMenuGroup;
@@ -974,21 +1006,13 @@ export function CanvasHeader({
           )}
         </Box>
 
-        {saveDisplay && saveStatus && (
-          <Tooltip title={saveError || saveDisplay.tooltip}>
+        {saveDisplay && (
+          <Tooltip title={saveTooltip}>
             <Chip
               label={saveDisplay.label}
               size="small"
-              color={
-                saveStatus === "saved"
-                  ? "success"
-                  : saveStatus === "saving"
-                    ? "info"
-                    : saveStatus === "offline/retrying"
-                      ? "warning"
-                      : "error"
-              }
-              variant={saveStatus === "saved" ? "outlined" : "filled"}
+              color={saveColor}
+              variant={saveColor === "success" ? "outlined" : "filled"}
               aria-label="Save status"
               sx={{ height: 24, fontSize: 11 }}
             />
@@ -1193,6 +1217,7 @@ export function CanvasHeader({
           onExternalClose={() => setTimerAnchor(null)}
         />
       </Toolbar>
+      {syncNotice}
 
       {canManageCanvas && (
         <ShareDialog

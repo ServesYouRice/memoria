@@ -24,6 +24,8 @@ export interface OfflineCacheOwner {
   userId: string | null;
   /** The server confirmed this user's session (rather than the device). */
   confirmed: boolean;
+  /** The login itself: a new one after signing in again. */
+  loginId?: string;
 }
 
 /** A session lookup that failed without an answer from the auth server. */
@@ -37,6 +39,7 @@ export function isUnreachableSessionError(error: unknown): boolean {
 export function useOfflineCacheOwner(): OfflineCacheOwner | undefined {
   const { data, error, isPending } = useSession();
   const sessionUserId = data?.user?.id ?? null;
+  const loginId = data?.session?.id;
   const unreachable =
     !sessionUserId && !isPending && isUnreachableSessionError(error);
   const [storedOwner, setStoredOwner] = useState<string | null | undefined>(
@@ -60,7 +63,7 @@ export function useOfflineCacheOwner(): OfflineCacheOwner | undefined {
   }, [unreachable]);
 
   const current: OfflineCacheOwner | undefined = sessionUserId
-    ? { userId: sessionUserId, confirmed: true }
+    ? { userId: sessionUserId, confirmed: true, loginId }
     : isPending
       ? undefined
       : unreachable
@@ -75,7 +78,8 @@ export function useOfflineCacheOwner(): OfflineCacheOwner | undefined {
   if (
     current !== undefined &&
     (settled?.userId !== current.userId ||
-      settled?.confirmed !== current.confirmed)
+      settled?.confirmed !== current.confirmed ||
+      settled?.loginId !== current.loginId)
   )
     setSettled(current);
   return current ?? settled;
