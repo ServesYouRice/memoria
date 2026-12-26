@@ -8,27 +8,36 @@ export interface PageHeaderProps {
   subtitle?: React.ReactNode;
   /** Action buttons rendered to the right of the title. */
   actions?: React.ReactNode;
+  /** Phones: keep the actions beside a smaller title. They must be short. */
+  compactOnPhones?: boolean;
 }
 
 /** Standard page heading block: title + optional subtitle and actions row. */
-export function PageHeader({ title, subtitle, actions }: PageHeaderProps) {
+export function PageHeader({
+  title,
+  subtitle,
+  actions,
+  compactOnPhones = false,
+}: PageHeaderProps) {
   return (
     <Box
       sx={{
         display: "flex",
         justifyContent: "space-between",
         alignItems: { xs: "flex-start", sm: "center" },
-        flexDirection: { xs: "column", sm: "row" },
-        gap: 2,
-        mb: 4,
+        flexDirection: { xs: compactOnPhones ? "row" : "column", sm: "row" },
+        gap: { xs: compactOnPhones ? 1 : 2, sm: 2 },
+        mb: { xs: compactOnPhones ? 2 : 4, sm: 4 },
       }}
     >
-      <Box>
+      <Box sx={{ minWidth: 0 }}>
         <Typography
           variant="h4"
           component="h1"
           sx={{
             fontWeight: 700,
+            overflowWrap: "anywhere",
+            ...(compactOnPhones && { fontSize: { xs: "1.5rem", sm: null } }),
           }}
         >
           {title}
