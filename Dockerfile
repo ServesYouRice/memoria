@@ -1,6 +1,6 @@
 # The base is pinned by digest. Raise the tag and the digest together, in both
 # stages.
-FROM node:26.15.0-alpine@sha256:df75aada7d777a1df91caffb68473c444bd6c9704280d878e6d66b4f638a58d3 AS source
+FROM node:26.15.1-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33 AS source
 
 WORKDIR /app
 RUN npm install --global pnpm@11.29.1
@@ -39,7 +39,7 @@ ENV NODE_ENV=production \
 RUN pnpm db:generate && pnpm build && pnpm prune --prod --ignore-scripts \
   && rm -rf .next/cache
 
-FROM node:26.15.0-alpine@sha256:df75aada7d777a1df91caffb68473c444bd6c9704280d878e6d66b4f638a58d3 AS runtime
+FROM node:26.15.1-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33 AS runtime
 
 ENV NODE_ENV=production
 # server.ts binds the interface HOSTNAME names, and the container runtime
