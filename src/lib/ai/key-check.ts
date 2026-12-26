@@ -116,6 +116,11 @@ export async function checkAiKey(input: {
     );
     return { ok: true, message: AI_KEY_MESSAGES.ok };
   } catch (error) {
+    // The provider took the key and the model and answered; a thinking model
+    // needs more than this tiny limit to get to its first word.
+    if (error instanceof AiUpstreamError && error.hint === "answer-limit") {
+      return { ok: true, message: AI_KEY_MESSAGES.ok };
+    }
     const problem = classifyKeyCheckError(error);
     logger.info(
       {

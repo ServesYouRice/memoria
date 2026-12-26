@@ -65,10 +65,33 @@ describe("DrawingPreview", () => {
     ).toBeNull();
   });
 
+  it("points an arrow the way it is dragged", () => {
+    store.activeTool = "arrow";
+    const { result } = renderHook(() =>
+      useDrawingInteraction({ canvasId: "c1", canCreateItems: true }),
+    );
+    act(() => result.current.handleMouseDown(stageEvent({ x: 90, y: 80 })));
+    act(() => result.current.handleMouseMove(stageEvent({ x: 10, y: 20 })));
+    const preview = DrawingPreview({
+      currentPath: null,
+      currentCreation: result.current.currentCreation,
+      zoom: 1,
+    }) as Node;
+    const arrow = preview.props.children as Node;
+    expect(arrow.props.points).toEqual([90, 80, 10, 20]);
+  });
+
   it("renders a shape outline during a shape drag", () => {
     const preview = DrawingPreview({
       currentPath: null,
-      currentCreation: { type: "shape", x: 10, y: 20, width: 30, height: 40 },
+      currentCreation: {
+        type: "shape",
+        x: 10,
+        y: 20,
+        width: 30,
+        height: 40,
+        points: [10, 20, 40, 60],
+      },
       zoom: 2,
     }) as Node;
     expect(preview.props.listening).toBe(false);

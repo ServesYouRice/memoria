@@ -127,6 +127,44 @@ describe("MCP actions.revert_change_set canvas scope (PostgreSQL)", () => {
     expect(row.revertedAt).toBeNull();
   });
 
+  it("refuses another profile's change set on a shared canvas, but not the owner", async () => {
+    const { user, allowed, context } = await seed();
+    const colleague = await prisma.agentProfile.create({
+      data: {
+        userId: user.id,
+        name: "Another app",
+        maxCapabilityRung: 4,
+        enabledRungs: [0, 1, 2, 3, 4],
+        allowedCanvasIds: [allowed.id],
+      },
+    });
+    const { changeSet } = await createdItemChangeSet({
+      userId: user.id,
+      agentProfileId: colleague.id,
+      canvasId: allowed.id,
+    });
+    const revertedAt = async () =>
+      (
+        await prisma.changeSet.findUniqueOrThrow({
+          where: { id: changeSet.id },
+        })
+      ).revertedAt;
+
+    await expect(
+      executeMcpTool(context, "actions.revert_change_set", {
+        changeSetId: changeSet.id,
+      }),
+    ).rejects.toBeInstanceOf(ForbiddenError);
+    expect(await revertedAt()).toBeNull();
+
+    await executeMcpTool(
+      { ...context, actorType: "user", agentProfile: null },
+      "actions.revert_change_set",
+      { changeSetId: changeSet.id },
+    );
+    expect(await revertedAt()).toBeInstanceOf(Date);
+  });
+
   it("still reverts a change set on an allowed canvas", async () => {
     const { user, allowed, profile, context } = await seed();
     const { item, changeSet } = await createdItemChangeSet({

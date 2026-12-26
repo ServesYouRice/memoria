@@ -23,7 +23,7 @@ vi.mock("next/navigation", () => ({
 }));
 // "Something old" (IMP-097) has its own tests.
 vi.mock("@/features/dashboard/components/SomethingOldCard", () => ({
-  SomethingOldCard: () => null,
+  SomethingOldCard: () => <div>Something old</div>,
 }));
 vi.mock("@tanstack/react-query", () => ({
   useQueryClient: () => ({ invalidateQueries: vi.fn() }),
@@ -79,7 +79,9 @@ vi.mock("@/features/dashboard/components/ActivityFeed", () => ({
   },
 }));
 vi.mock("@/components/layout/PageHeader", () => ({
-  PageHeader: () => null,
+  PageHeader: ({ actions }: { actions?: React.ReactNode }) => (
+    <header>{actions}</header>
+  ),
 }));
 
 import { DashboardContent } from "@/features/dashboard/components/DashboardContent";
@@ -172,5 +174,56 @@ describe("helpers", () => {
     ["", null],
   ])("normalizes %s", (input, expected) => {
     expect(normalizeLink(input)).toBe(expected);
+  });
+});
+
+describe("dashboard on a phone", () => {
+  const desktopMatchMedia = window.matchMedia;
+  beforeEach(() => {
+    window.matchMedia = ((query: string) => ({
+      matches: true,
+      media: query,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    })) as unknown as typeof window.matchMedia;
+  });
+  afterEach(() => {
+    window.matchMedia = desktopMatchMedia;
+  });
+
+  const follows = (first: Element, second: Element) =>
+    Boolean(
+      first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING,
+    );
+
+  it("puts the canvases before the reminder and folds the rest away", () => {
+    render(<DashboardContent />);
+    const card = screen.getByRole("link", { name: /garden plans/ });
+    expect(follows(card, screen.getByText("Something old"))).toBe(true);
+    expect(
+      follows(screen.getByRole("button", { name: /Save a link/ }), card),
+    ).toBe(true);
+    expect(screen.getByRole("button", { name: "New canvas" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Import" })).toBeNull();
+
+    const options = screen.getByRole("button", {
+      name: "Sorting, layout and workspaces",
+    });
+    expect(options.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(options);
+    expect(options.getAttribute("aria-expanded")).toBe("true");
+    expect(screen.getByLabelText("Sort by")).toBeTruthy();
+  });
+
+  it("keeps import and bulk selection in a menu", () => {
+    render(<DashboardContent />);
+    fireEvent.click(
+      screen.getByRole("button", { name: "More dashboard actions" }),
+    );
+    expect(screen.getByRole("menuitem", { name: "Import" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("menuitem", { name: "Select canvases" }));
+    expect(screen.getByText("0 selected")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByText("0 selected")).toBeNull();
   });
 });

@@ -46,6 +46,8 @@ export interface ShareDialogProps {
   onClose: () => void;
   canvasId: string;
   canvasName: string;
+  /** Who can see the canvas has changed. */
+  onAccessChange?: () => void;
 }
 
 interface Share {
@@ -61,6 +63,17 @@ interface PendingInvitation {
   role: "VIEW" | "COMMENT" | "EDIT";
   expiresAt: string;
   createdAt: string;
+}
+
+/** What a role allows, said before the invitation is sent. */
+const ROLE_ACCESS: Record<Share["role"], string> = {
+  VIEW: "They can open the canvas",
+  COMMENT: "They can open the canvas and comment",
+  EDIT: "They can open, comment on and edit the canvas, bring back an earlier version",
+};
+
+function roleExplanation(role: Share["role"]) {
+  return `${ROLE_ACCESS[role]}, and see its earlier versions, including items you have removed since.`;
 }
 
 const SHARE_ROLE_LABELS: Record<Share["role"], string> = {
@@ -85,6 +98,7 @@ export function ShareDialog({
   onClose,
   canvasId,
   canvasName,
+  onAccessChange,
 }: ShareDialogProps) {
   const theme = useTheme();
   const fullScreen = useMediaQuery(theme.breakpoints.down("sm"));
@@ -203,7 +217,11 @@ export function ShareDialog({
 
         setIsPublic(false);
         setShareUrl(null);
-        setSuccess("Canvas is now private");
+        setSuccess(
+          shares.length > 0
+            ? "The public link is off. People you shared with can still open the canvas."
+            : "The public link is off.",
+        );
       } else {
         // Make public
         const response = await apiFetch(`/api/v1/canvases/${canvasId}/public`, {
@@ -215,6 +233,7 @@ export function ShareDialog({
         setShareUrl(data.shareUrl);
         setSuccess("Public link generated!");
       }
+      onAccessChange?.();
     } catch (err) {
       setError(formatShareError(err, "Failed to update sharing settings"));
     } finally {
@@ -305,6 +324,7 @@ export function ShareDialog({
       );
       setEmail("");
       loadShares();
+      onAccessChange?.();
     } catch (err) {
       setError(formatShareError(err, "Failed to share canvas"));
     } finally {
@@ -330,6 +350,7 @@ export function ShareDialog({
 
       setSuccess(`Access revoked for ${shareEmail}`);
       loadShares();
+      onAccessChange?.();
     } catch (err) {
       setError(formatShareError(err, "Failed to revoke share"));
     } finally {
@@ -362,6 +383,7 @@ export function ShareDialog({
     } finally {
       setRevokingShareId(null);
       loadShares();
+      onAccessChange?.();
     }
   };
 
@@ -442,115 +464,6 @@ export function ShareDialog({
             </Alert>
           )}
 
-          {/* Public Link Section */}
-          <Paper
-            variant="outlined"
-            sx={{
-              p: 2,
-              borderRadius: 3,
-              bgcolor: (theme) =>
-                isPublic
-                  ? alpha(theme.palette.primary.main, 0.04)
-                  : "action.hover",
-              borderColor: isPublic ? "primary.main" : "divider",
-              transition: `border-color 180ms ${motion.easeOut}, background-color 180ms ${motion.easeOut}`,
-            }}
-          >
-            <FormControlLabel
-              control={
-                <Switch
-                  checked={isPublic}
-                  onChange={() => void handleTogglePublic()}
-                  disabled={
-                    generatingLink || rotatingLink || publicStatusLoading
-                  }
-                />
-              }
-              label={
-                <Typography variant="subtitle2" sx={{ fontWeight: 600 }}>
-                  Anyone with the link can view
-                </Typography>
-              }
-            />
-            <Typography
-              variant="caption"
-              sx={{
-                color: "text.secondary",
-                display: "block",
-                ml: 5.5,
-              }}
-            >
-              Public links are view-only. Turning sharing off invalidates the
-              URL.
-            </Typography>
-
-            {isPublic && shareUrl && (
-              <TextField
-                value={shareUrl}
-                fullWidth
-                size="small"
-                sx={{ mt: 2, bgcolor: "background.paper", borderRadius: 2 }}
-                slotProps={{
-                  htmlInput: { "aria-label": "Public share link" },
-                  input: {
-                    readOnly: true,
-                    endAdornment: (
-                      <InputAdornment position="end">
-                        <IconButton
-                          onClick={handleCopyLink}
-                          edge="end"
-                          aria-label="Copy public link"
-                          color={
-                            copiedTarget === "public" ? "success" : "default"
-                          }
-                        >
-                          {copiedTarget === "public" ? (
-                            <Check
-                              sx={{
-                                animation: `checkPop 220ms ${motion.springSnappy}`,
-                                "@media (prefers-reduced-motion: reduce)": {
-                                  animation: "none",
-                                },
-                              }}
-                            />
-                          ) : (
-                            <ContentCopy />
-                          )}
-                        </IconButton>
-                      </InputAdornment>
-                    ),
-                  },
-                }}
-              />
-            )}
-            {isPublic && (
-              <Box
-                sx={{
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "space-between",
-                  flexWrap: "wrap",
-                  gap: 1,
-                  mt: 1.5,
-                }}
-              >
-                <Typography variant="caption" sx={{ color: "text.secondary" }}>
-                  Making a new link stops the old URL from working.
-                </Typography>
-                <Button
-                  size="small"
-                  variant="outlined"
-                  onClick={() => void handleRotateLink()}
-                  disabled={
-                    rotatingLink || generatingLink || publicStatusLoading
-                  }
-                >
-                  {rotatingLink ? "Making a new link…" : "Make a new link"}
-                </Button>
-              </Box>
-            )}
-          </Paper>
-
           {/* Share with Specific People */}
           <Box>
             <Typography variant="subtitle2" gutterBottom>
@@ -561,7 +474,7 @@ export function ShareDialog({
                 display: "flex",
                 flexDirection: { xs: "column", sm: "row" },
                 gap: 1,
-                mb: 2,
+                mb: 1,
               }}
             >
               <TextField
@@ -587,7 +500,10 @@ export function ShareDialog({
                     setRole(e.target.value as "VIEW" | "COMMENT" | "EDIT")
                   }
                   disabled={sharingWithUser}
-                  inputProps={{ "aria-label": "Canvas access role" }}
+                  inputProps={{
+                    "aria-label": "Canvas access role",
+                    "aria-describedby": "share-role-explanation",
+                  }}
                 >
                   <MenuItem value="VIEW">View</MenuItem>
                   <MenuItem value="COMMENT">Comment</MenuItem>
@@ -603,6 +519,15 @@ export function ShareDialog({
                 {sharingWithUser ? <CircularProgress size={20} /> : "Share"}
               </Button>
             </Box>
+
+            <Typography
+              id="share-role-explanation"
+              variant="caption"
+              aria-live="polite"
+              sx={{ color: "text.secondary", display: "block", mb: 1 }}
+            >
+              {roleExplanation(role)}
+            </Typography>
 
             {/* List of shared users */}
             {shares.length > 0 && (
@@ -740,8 +665,117 @@ export function ShareDialog({
             )}
           </Box>
 
+          {/* Public Link Section */}
+          <Paper
+            variant="outlined"
+            sx={{
+              p: 2,
+              borderRadius: 3,
+              bgcolor: (theme) =>
+                isPublic
+                  ? alpha(theme.palette.primary.main, 0.04)
+                  : "action.hover",
+              borderColor: isPublic ? "primary.main" : "divider",
+              transition: `border-color 180ms ${motion.easeOut}, background-color 180ms ${motion.easeOut}`,
+            }}
+          >
+            <FormControlLabel
+              control={
+                <Switch
+                  checked={isPublic}
+                  onChange={() => void handleTogglePublic()}
+                  disabled={
+                    generatingLink || rotatingLink || publicStatusLoading
+                  }
+                />
+              }
+              label={
+                <Typography variant="subtitle2" sx={{ fontWeight: 600 }}>
+                  Anyone with the link can view
+                </Typography>
+              }
+            />
+            <Typography
+              variant="caption"
+              sx={{
+                color: "text.secondary",
+                display: "block",
+                ml: 5.5,
+              }}
+            >
+              Public links are view-only and do not show earlier versions.
+              Turning sharing off invalidates the URL.
+            </Typography>
+
+            {isPublic && shareUrl && (
+              <TextField
+                value={shareUrl}
+                fullWidth
+                size="small"
+                sx={{ mt: 2, bgcolor: "background.paper", borderRadius: 2 }}
+                slotProps={{
+                  htmlInput: { "aria-label": "Public share link" },
+                  input: {
+                    readOnly: true,
+                    endAdornment: (
+                      <InputAdornment position="end">
+                        <IconButton
+                          onClick={handleCopyLink}
+                          edge="end"
+                          aria-label="Copy public link"
+                          color={
+                            copiedTarget === "public" ? "success" : "default"
+                          }
+                        >
+                          {copiedTarget === "public" ? (
+                            <Check
+                              sx={{
+                                animation: `checkPop 220ms ${motion.springSnappy}`,
+                                "@media (prefers-reduced-motion: reduce)": {
+                                  animation: "none",
+                                },
+                              }}
+                            />
+                          ) : (
+                            <ContentCopy />
+                          )}
+                        </IconButton>
+                      </InputAdornment>
+                    ),
+                  },
+                }}
+              />
+            )}
+            {isPublic && (
+              <Box
+                sx={{
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  flexWrap: "wrap",
+                  gap: 1,
+                  mt: 1.5,
+                }}
+              >
+                <Typography variant="caption" sx={{ color: "text.secondary" }}>
+                  Making a new link stops the old URL from working.
+                </Typography>
+                <Button
+                  size="small"
+                  variant="outlined"
+                  onClick={() => void handleRotateLink()}
+                  disabled={
+                    rotatingLink || generatingLink || publicStatusLoading
+                  }
+                >
+                  {rotatingLink ? "Making a new link…" : "Make a new link"}
+                </Button>
+              </Box>
+            )}
+          </Paper>
+
           {/* Signed read-only embeds for other sites */}
-          <EmbedManager canvasId={canvasId} />
+          <EmbedManager canvasId={canvasId} onChange={onAccessChange} />
         </Box>
       </DialogContent>
 

@@ -65,7 +65,8 @@ services:
   redis:
     image: redis:7-alpine
     # The app connects as `memoria`, limited like on the shared cluster Valkey:
-    # keys and channels only under memoria:, no @admin or @dangerous but INFO.
+    # keys and channels only under memoria:, no @admin or @dangerous but INFO,
+    # and no SCAN or RANDOMKEY.
     command:
       - redis-server
       - --appendonly
@@ -83,6 +84,8 @@ services:
       - '+@all'
       - '-@admin'
       - '-@dangerous'
+      - '-scan'
+      - '-randomkey'
       - '+info'
     ports:
       - '127.0.0.1:36379:6379'

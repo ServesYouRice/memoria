@@ -18,6 +18,12 @@ One image, four processes, plus a migration Job per release:
 | scheduler | `node scripts/scheduler.mjs`             | 1, `Recreate`       |
 | migrate   | `pnpm db:migrate` (Job, before the pods) | once per release    |
 
+The worker and the scheduler have no HTTP endpoint. Give both a liveness probe
+that runs `sh scripts/check-heartbeat.sh` (`periodSeconds: 30`,
+`timeoutSeconds: 5`, `failureThreshold: 3`, `initialDelaySeconds: 30`), so a
+hang restarts the container. They need a writable `/tmp`; see
+[observability.md](docs/operations/observability.md#worker-and-scheduler-heartbeat).
+
 ## Settings that differ per environment
 
 | Setting             | Staging              | Production                                  |

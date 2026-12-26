@@ -13,7 +13,8 @@ import {
   it,
   vi,
 } from "vitest";
-import { closeRedisConnection, getRedisClient } from "@/lib/cache/redis-client";
+import Redis from "ioredis";
+import { closeRedisConnection } from "@/lib/cache/redis-client";
 import {
   getAiUsage,
   resetAiBudgetForTests,
@@ -21,31 +22,29 @@ import {
 } from "@/lib/ai/budget";
 
 const appUrl = process.env.REDIS_ACL_TEST_URL;
-if (!appUrl) {
-  throw new Error("REDIS_ACL_TEST_URL is required; run `pnpm test:redis`.");
+const adminUrl = process.env.REDIS_ACL_ADMIN_URL;
+if (!appUrl || !adminUrl) {
+  throw new Error(
+    "REDIS_ACL_TEST_URL and REDIS_ACL_ADMIN_URL are required; run `pnpm test:redis`.",
+  );
 }
 process.env.REDIS_URL = appUrl;
+const admin = new Redis(adminUrl, { lazyConnect: true });
 
 const userId = `lease-${randomBytes(6).toString("hex")}`;
 
 async function cleanup() {
-  const redis = getRedisClient();
-  if (!redis) return;
-  const prefix = redis.options.keyPrefix ?? "";
-  // SCAN, not KEYS: the shared cluster's ACL refuses KEYS (-@dangerous).
-  // ioredis does not prefix MATCH patterns, so the pattern carries it.
+  // As the admin: the app's own login may not list keys.
   let cursor = "0";
   do {
-    const [next, keys] = await redis.scan(
+    const [next, keys] = await admin.scan(
       cursor,
       "MATCH",
-      `${prefix}ai:*${userId}*`,
+      `memoria:ai:*${userId}*`,
       "COUNT",
       500,
     );
-    if (keys.length > 0) {
-      await redis.del(...keys.map((key) => key.slice(prefix.length)));
-    }
+    if (keys.length > 0) await admin.del(...keys);
     cursor = next;
   } while (cursor !== "0");
 }
@@ -65,6 +64,7 @@ describe("AI concurrency leases on Redis", () => {
   });
   afterAll(async () => {
     await closeRedisConnection();
+    await admin.quit();
   });
 
   it("frees slots whose release never happens once their leases expire", async () => {

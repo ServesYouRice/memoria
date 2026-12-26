@@ -1,6 +1,6 @@
 # Memoria
 
-Memoria is a stateful Node application for visual note organization. It combines a free-form canvas with versioned canvases, sharing, comments, and real-time collaboration, and it is being hardened toward a self-host-friendly production model. Templates and canvas duplication are implemented but disabled for this release.
+Memoria is a stateful Node application for visual note organization. It combines a free-form canvas (notes, links, pictures, PDFs, drawings and polls) with versioned canvases, templates, canvas duplication, sharing, comments, real-time collaboration, and editing while offline. AI features and connected agents are optional, and AI can run on a person's own key. Off unless you switch them on: full copies of saved pages (`PAGE_CAPTURE`) and fetching video transcripts (`VIDEO_TRANSCRIPT_FETCH`).
 
 ## Production Model
 
@@ -107,12 +107,18 @@ names the fix for anything that fails. Then create the first owner account. That
 - `pnpm build`
 - `pnpm start`
 - `pnpm invite <email> [--days 1-30] [--no-email]`
+- `pnpm uploads:recompute-quota [<email or account id>] [--apply]`
 
 With `REGISTRATION_MODE=invite`, new people need an invite. The owner (the
 first account, made in `/setup`) makes one in Settings → Invites, or with
 `pnpm invite`, which prints a single-use sign-up link (7 days by default). The
 link is shown once; only its hash is stored. When a mail provider is set, the
 outbox worker also emails it.
+
+`pnpm uploads:recompute-quota` compares the upload space each account is charged
+for with the files it really has, for one account or for all. It only reports;
+add `--apply` to store the right totals. Uploads that a crash left unfinished
+give their space back by themselves after a day.
 
 `pnpm doctor` validates the current env file, database reachability, Redis reachability, object storage reachability, Prisma migration status, pgvector availability, and, when the app is reachable, the live HTTP/WebSocket smoke path, including a live editing connection opened through the public address (`AUTH_URL`). Each failure prints a `Fix:` line in plain words. `pnpm smoke` runs the live app checks directly.
 
@@ -144,10 +150,10 @@ Current limits:
 
 ## Stack
 
-- Next.js 16.3.1
+- Next.js 16
 - TypeScript
 - Prisma + PostgreSQL
-- Better Auth exact-pinned to `1.7.14` (with `@better-auth/passkey`): Argon2 credentials, passkeys, and authenticator-app two-factor on database sessions
+- Better Auth exact-pinned in `package.json` (with `@better-auth/passkey`): Argon2 credentials, passkeys, and authenticator-app two-factor on database sessions
 - Redis + ioredis
 - TanStack Query
 - Konva / react-konva

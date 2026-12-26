@@ -37,6 +37,70 @@ export function documentSaveStatus(
     : "saving";
 }
 
+/** Why edits do not sync, when waiting for the network does not help. */
+export type SyncProblem =
+  "signedOut" | "tooLarge" | "undoneRefused" | "undoneAccess";
+
+export function documentSyncProblem(
+  state: Pick<
+    CanvasDocumentSnapshot,
+    "forbidden" | "signedOut" | "sendBlocked" | "discardedChanges"
+  >,
+): SyncProblem | null {
+  if (state.forbidden) return null;
+  if (state.signedOut) return "signedOut";
+  if (state.discardedChanges === "refused") return "undoneRefused";
+  if (state.discardedChanges === "access") return "undoneAccess";
+  return state.sendBlocked ? "tooLarge" : null;
+}
+
+/** What the header shows for a problem: a short name, and the next step. */
+export function describeSyncProblem(
+  problem: SyncProblem,
+  {
+    unsavedChanges,
+    deviceCopyFailed = false,
+  }: { unsavedChanges: number; deviceCopyFailed?: boolean },
+): { label: string; message: string } {
+  switch (problem) {
+    case "signedOut": {
+      const label = "Signed out";
+      if (unsavedChanges === 0)
+        return {
+          label,
+          message: "You are signed out. Sign in again to keep editing.",
+        };
+      const one = unsavedChanges === 1;
+      const changes = one ? "1 change is" : `${unsavedChanges} changes are`;
+      return {
+        label,
+        message: deviceCopyFailed
+          ? `You are signed out. ${changes} held only in this tab. Keep it open, sign in with the same account in a new tab, then come back here.`
+          : `You are signed out. ${changes} kept on this device and will sync when you sign in again with the same account.`,
+      };
+    }
+    case "tooLarge":
+      return {
+        label: "Change too large",
+        message: deviceCopyFailed
+          ? "Your latest changes are too large to sync and are held only in this tab, so keep it open. Shorten or delete the largest item you added; syncing then goes on by itself."
+          : "Your latest changes are too large to sync. They are kept on this device. Shorten or delete the largest item you added; syncing then goes on by itself.",
+      };
+    case "undoneRefused":
+      return {
+        label: "Change undone",
+        message:
+          "A change could not be saved and was undone. The canvas shows the latest saved state: look at what you edited last, and make the change again if you still need it.",
+      };
+    case "undoneAccess":
+      return {
+        label: "Change undone",
+        message:
+          "You can no longer edit this canvas, so changes that were not saved yet were undone. Ask the owner if you still need to edit it.",
+      };
+  }
+}
+
 const LABELS = {
   saving: "Saving…",
   saved: "Saved",

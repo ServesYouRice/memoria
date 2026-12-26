@@ -27,11 +27,16 @@ import { canvasKeys, useUpdateCanvasThumbnail } from "@/lib/hooks/use-canvases";
 import { canvasIndexKeys } from "@/lib/hooks/use-canvas-index";
 import {
   CanvasDocumentContext,
+  rendersFromDocument,
   useCanvasDocument,
   useCanvasDocumentSnapshot,
 } from "@/lib/hooks/use-canvas-document";
 import { useCanvasDocumentSession } from "@/features/canvas/hooks/use-canvas-document-session";
-import { documentSaveStatus as documentSaveStatusOf } from "@/features/canvas/save-status";
+import {
+  documentSaveStatus as documentSaveStatusOf,
+  documentSyncProblem,
+} from "@/features/canvas/save-status";
+import { holdLoginRedirect } from "@/lib/api/fetch-client";
 import { useCollaboration } from "@/lib/hooks/use-collaboration";
 import { useVirtualItems } from "@/lib/hooks/use-virtual-items";
 import { useRestoreVersion } from "@/lib/hooks/use-canvas-versions";
@@ -317,12 +322,7 @@ async function measureImageDimensions(
  */
 
 export function CanvasBoard({ canvasId }: CanvasBoardProps) {
-  const documentSession = useCanvasDocumentSession(canvasId, {
-    onRejectedChange: () =>
-      toast.error(
-        "A change could not be saved and was undone. The canvas now shows the latest saved state.",
-      ),
-  });
+  const documentSession = useCanvasDocumentSession(canvasId);
   const exportCaptureRef = useRef<BoardExportCapture | null>(null);
   return (
     <CanvasDocumentContext.Provider value={documentSession}>
@@ -380,13 +380,43 @@ function CanvasBoardContent({ canvasId }: CanvasBoardProps) {
     updateCanvasName,
     refreshMetadata,
     accessLevel,
+    canvasIsPublic,
+    canvasAccess,
   } = useCanvasData({ canvasId, viewportSize: stageSize });
+  // IMP-042: the collaborative document's save and access state.
+  const documentSession = useCanvasDocument();
+  const documentState = useCanvasDocumentSnapshot(documentSession);
+  // Signed out, nothing can be stored: the canvas stays readable, and the
+  // header asks to sign in again.
+  const signedOut = Boolean(documentState.signedOut);
   // IMP-008: one capability contract, derived once and passed down. Every
   // surface reads these flags instead of re-deriving a role comparison.
   const baseCapabilities = React.useMemo(
-    () => resolveCanvasCapabilities(accessLevel as CanvasAccessLevel),
-    [accessLevel],
+    () =>
+      resolveCanvasCapabilities(
+        signedOut ? "VIEW" : (accessLevel as CanvasAccessLevel),
+      ),
+    [accessLevel, signedOut],
   );
+  // An expired login does not leave an open document: the redirect would drop
+  // edits held only in this tab, and hide what the header says about them.
+  const holdSignIn = rendersFromDocument(documentState);
+  useEffect(
+    () =>
+      holdSignIn && documentSession
+        ? holdLoginRedirect(() => documentSession.recheckSignIn())
+        : undefined,
+    [documentSession, holdSignIn],
+  );
+  const wasSignedOutRef = useRef(false);
+  useEffect(() => {
+    // Signed in again: load what the API refused meanwhile.
+    if (wasSignedOutRef.current && !signedOut) {
+      clearCanvasLoadError();
+      void queryClient.invalidateQueries();
+    }
+    wasSignedOutRef.current = signedOut;
+  }, [clearCanvasLoadError, queryClient, signedOut]);
   // A time-machine preview renders snapshot items under live ids: every
   // item write is off there, while restore stays with live-canvas editors.
   const { capabilities, canRestore } = React.useMemo(
@@ -453,9 +483,6 @@ function CanvasBoardContent({ canvasId }: CanvasBoardProps) {
     y: number;
   } | null>(null);
 
-  // IMP-042: the collaborative document's save and access state.
-  const documentSession = useCanvasDocument();
-  const documentState = useCanvasDocumentSnapshot(documentSession);
   // IMP-045: offline, edits are kept on this device; the header shows how
   // many the server has not stored yet, including any from an earlier visit.
   const documentSaveStatus = documentSaveStatusOf(documentState);
@@ -2165,6 +2192,12 @@ function CanvasBoardContent({ canvasId }: CanvasBoardProps) {
         onPresentationMode={() => setPresentationMode((active) => !active)}
         isPresentationMode={isPresentationMode}
         canManageCanvas={isOwner}
+        isPublic={canvasIsPublic}
+        access={canvasAccess}
+        onAccessChange={() =>
+          // The dashboard cards show it too.
+          void queryClient.invalidateQueries({ queryKey: canvasKeys.all })
+        }
         timer={sharedTimer}
         onTimerCommand={sendTimerCommand}
         canControlTimer={canEdit}
@@ -2188,6 +2221,9 @@ function CanvasBoardContent({ canvasId }: CanvasBoardProps) {
             : undefined
         }
         deviceCopyFailed={documentState.deviceCopyFailed}
+        syncProblem={documentSyncProblem(documentState)}
+        unsavedChanges={documentState.unsavedChanges}
+        onDismissSyncProblem={() => documentSession?.dismissDiscardedChanges()}
         saveError={
           updateItemMutation.isError &&
           updateItemMutation.error instanceof Error
@@ -2225,7 +2261,7 @@ function CanvasBoardContent({ canvasId }: CanvasBoardProps) {
         onAR={isArCanvasEnabled() ? () => setAROpen(true) : undefined}
       />
 
-      {canvasLoadError && (
+      {canvasLoadError && !signedOut && (
         <Box sx={{ px: 2, py: 1 }}>
           <Alert
             severity="error"
@@ -2245,7 +2281,7 @@ function CanvasBoardContent({ canvasId }: CanvasBoardProps) {
         </Box>
       )}
 
-      {collaborationConnectionMessage && (
+      {collaborationConnectionMessage && !signedOut && (
         <Box sx={{ px: 2, py: 1 }}>
           <Alert
             severity="warning"
@@ -2892,9 +2928,10 @@ function CanvasBoardContent({ canvasId }: CanvasBoardProps) {
       />
 
       <CanvasDialogs
-        // Every opener of an item dialog reads the preview capabilities;
-        // the base ones keep version restore available while previewing.
-        capabilities={baseCapabilities}
+        // Read-only while a version is previewed: its items carry live ids,
+        // so a colour or a duplicate would change the live canvas.
+        capabilities={capabilities}
+        canRestore={canRestore}
         canvasId={canvasId}
         canvasName={canvasName}
         items={allItems}

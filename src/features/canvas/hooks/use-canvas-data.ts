@@ -415,6 +415,8 @@ export function useCanvasData({ canvasId, viewportSize }: UseCanvasDataProps) {
     // reads 0 on every canvas.
     itemCountLoaded: summaryData !== undefined || data !== undefined,
     canvasRevision: summaryData?.revision ?? "0",
+    canvasIsPublic: canvas?.isPublic ?? false,
+    canvasAccess: canvas?.access ?? null,
     accessLevel:
       canvas?.accessLevel ||
       (offlineCopy && documentSnapshot.writable ? "EDIT" : "VIEW"),

@@ -34,29 +34,28 @@ export interface InboxCanvas {
 export const SHARED_INBOX_MESSAGE =
   "Your Inbox is shared with other people, so nothing is saved there automatically. Pick a canvas to save to.";
 
-/** Whether anyone but the owner can see the canvas now or soon. */
-export async function canvasAudience(
-  db: Db,
-  canvasId: string,
-  now = new Date(),
-): Promise<CanvasAudience> {
-  const canvas = await db.canvas.findUnique({
-    where: { id: canvasId },
-    select: {
-      isPublic: true,
-      shareToken: true,
-      _count: {
-        select: {
-          shares: true,
-          embeds: { where: { revokedAt: null, expiresAt: { gt: now } } },
-          shareInvitations: {
-            where: { respondedAt: null, expiresAt: { gt: now } },
-          },
+/** The columns `audienceOf` needs. */
+export function audienceSelect(now = new Date()) {
+  return {
+    isPublic: true,
+    shareToken: true,
+    _count: {
+      select: {
+        shares: true,
+        embeds: { where: { revokedAt: null, expiresAt: { gt: now } } },
+        shareInvitations: {
+          where: { respondedAt: null, expiresAt: { gt: now } },
         },
       },
     },
-  });
-  if (!canvas) return "private";
+  } satisfies Prisma.CanvasSelect;
+}
+
+export function audienceOf(
+  canvas: Prisma.CanvasGetPayload<{
+    select: ReturnType<typeof audienceSelect>;
+  }>,
+): CanvasAudience {
   const counts = canvas._count;
   return canvas.isPublic ||
     canvas.shareToken ||
@@ -65,6 +64,26 @@ export async function canvasAudience(
     counts.shareInvitations > 0
     ? "shared"
     : "private";
+}
+
+/** Whether anyone but the owner can see the canvas now or soon. */
+export async function canvasAudience(
+  db: Db,
+  canvasId: string,
+  now = new Date(),
+): Promise<CanvasAudience> {
+  const canvas = await db.canvas.findUnique({
+    where: { id: canvasId },
+    select: audienceSelect(now),
+  });
+  return canvas ? audienceOf(canvas) : "private";
+}
+
+function sharedInboxError(canvasId: string) {
+  return new ConflictError(SHARED_INBOX_MESSAGE, {
+    code: "INBOX_SHARED",
+    canvasId,
+  });
 }
 
 async function liveOwnedCanvas(db: Db, userId: string, canvasId: string) {
@@ -174,11 +193,21 @@ export async function privateInboxForCapture(
 ): Promise<{ id: string; name: string } | null> {
   const inbox = await findInbox(db, userId, options);
   if (!inbox) return null;
-  if (inbox.audience !== "private") {
-    throw new ConflictError(SHARED_INBOX_MESSAGE, {
-      code: "INBOX_SHARED",
-      canvasId: inbox.id,
-    });
-  }
+  if (inbox.audience !== "private") throw sharedInboxError(inbox.id);
   return { id: inbox.id, name: inbox.name };
+}
+
+/**
+ * Second look at the audience, for a default capture that already holds the
+ * canvas lock (`lockCanvasForMutation`). Every way to share a canvas changes
+ * its row or adds a row that refers to it, and so waits for that lock:
+ * sharing that finished before it is seen here, later sharing comes after
+ * the save.
+ */
+export async function assertLockedInboxPrivate(
+  tx: Prisma.TransactionClient,
+  canvasId: string,
+) {
+  if ((await canvasAudience(tx, canvasId)) !== "private")
+    throw sharedInboxError(canvasId);
 }

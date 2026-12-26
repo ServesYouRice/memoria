@@ -28,11 +28,15 @@
  * });
  * ```
  *
- * @see {@link useAutosave} for debounced autosave implementation
  * @see {@link useCanvasHistory} for undo/redo with items
  */
 
-import { apiFetch, ApiError, isVersionConflict } from "@/lib/api/fetch-client";
+import {
+  apiFetch,
+  ApiError,
+  isVersionConflict,
+  loginRedirectHeld,
+} from "@/lib/api/fetch-client";
 import {
   useMutation,
   useInfiniteQuery,
@@ -642,7 +646,8 @@ const OFFLINE_PLACEHOLDER = "offlinePlaceholder";
 /**
  * IMP-045: a canvas reloaded without a network renders from its device copy.
  * The item page cannot load then; an empty placeholder page keeps the
- * suspense query from throwing the canvas into its error boundary.
+ * suspense query from throwing the canvas into its error boundary. The same
+ * goes for an open canvas whose login has ended.
  */
 export async function listItemsOrOfflinePlaceholder(
   canvasId: string,
@@ -653,8 +658,12 @@ export async function listItemsOrOfflinePlaceholder(
     return await api.listItems(canvasId, type, viewport);
   } catch (error) {
     const offline =
-      typeof navigator !== "undefined" && navigator.onLine === false;
-    if (!offline || !(error instanceof TypeError)) throw error;
+      typeof navigator !== "undefined" &&
+      navigator.onLine === false &&
+      error instanceof TypeError;
+    const signedOut =
+      error instanceof ApiError && error.status === 401 && loginRedirectHeld();
+    if (!offline && !signedOut) throw error;
     return {
       items: [] as CanvasItem[],
       total: 0,

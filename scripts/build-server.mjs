@@ -45,6 +45,8 @@ for (const [entrypoint, output] of [
   [join('scripts', 'sync-server.ts'), 'sync-server.mjs'],
   // `pnpm invite` in the production image, which has no tsx (IMP-153).
   [join('scripts', 'create-invite.ts'), 'create-invite.mjs'],
+  // `pnpm uploads:recompute-quota`, for the same reason.
+  [join('scripts', 'recompute-upload-quota.ts'), 'recompute-upload-quota.mjs'],
 ]) {
   await run(
     esbuildBinary,

@@ -23,7 +23,10 @@ import { lockCanvasForMutation } from "@/lib/canvas/mutation-lock";
 import { recordCanvasItemEventsBatch } from "@/lib/collaboration/committed-events";
 import { assertCanvasItemCapacity } from "@/lib/policy/capacity";
 import { findOpenSlot, INBOX_CANVAS_NAME } from "@/lib/agents/inbox";
-import { privateInboxForCapture } from "@/lib/services/inbox-destination";
+import {
+  assertLockedInboxPrivate,
+  privateInboxForCapture,
+} from "@/lib/services/inbox-destination";
 import { MAX_BOOKMARK_TITLE_LENGTH } from "@/lib/constants";
 import { parseCanvasItemContent } from "@/lib/validation/canvas-item";
 import { enqueueLinkEnrichment } from "@/lib/services/link-enrichment";
@@ -240,6 +243,7 @@ export async function saveClipBatch(input: {
 
     const canvasId = await findOrCreateInbox(tx, userId);
     await lockCanvasForMutation(tx, canvasId);
+    await assertLockedInboxPrivate(tx, canvasId);
 
     // Under the Inbox lock, so a concurrent batch's saved links are visible
     // and two batches cannot both save the same new link.

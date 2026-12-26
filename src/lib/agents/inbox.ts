@@ -17,7 +17,10 @@ import {
   normalizeLinkUrl,
 } from "@/lib/services/duplicates";
 import { ItemType } from "@/types/canvas";
-import { privateInboxForCapture } from "@/lib/services/inbox-destination";
+import {
+  assertLockedInboxPrivate,
+  privateInboxForCapture,
+} from "@/lib/services/inbox-destination";
 
 export const INBOX_CANVAS_NAME = "Inbox";
 
@@ -187,6 +190,9 @@ export async function saveToInbox(input: {
     summary: `Save ${isLink ? "link" : "note"} to ${inbox.name}`,
     rung: AGENT_CAPABILITY_RUNGS.INGEST,
     actionKind: AgentActionKind.INGEST,
+    ...(data.canvasId
+      ? {}
+      : { assertLocked: (tx) => assertLockedInboxPrivate(tx, inbox.id) }),
     // Read occupancy after the lock, so concurrent saves see each other and
     // never pick the same slot.
     resolvePlacement: async (tx) => {

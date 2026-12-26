@@ -1,3 +1,5 @@
+import { createHeartbeat } from "./lib/heartbeat.mjs";
+
 const baseUrl = process.env.SCHEDULER_BASE_URL || "http://app:3000";
 const cronSecret = process.env.CRON_SECRET;
 const intervalMs = Number(
@@ -12,6 +14,31 @@ const versionIntervalMs = Number(
 // RUN-ME-3 (IMP-147): a failed call is retried soon instead of a full
 // interval later, e.g. while the web pod is still starting.
 const retryMs = Number(process.env.SCHEDULER_RETRY_MS || 30_000);
+
+// One JSON object per line with the field names of src/lib/logger, which this
+// plain script does not load: its memory limit is small.
+function logError(msg, fields = {}) {
+  console.error(
+    JSON.stringify({
+      level: "error",
+      time: Date.now(),
+      module: "scheduler",
+      ...fields,
+      msg,
+    }),
+  );
+}
+
+// Node would print an error that ends the process as plain text.
+process.on("uncaughtException", (error) => {
+  logError("Scheduler stopped", {
+    error:
+      error instanceof Error
+        ? { name: error.name, message: error.message, stack: error.stack }
+        : { message: String(error) },
+  });
+  process.exit(1);
+});
 
 if (!cronSecret) {
   throw new Error("CRON_SECRET is required for the scheduler");
@@ -50,27 +77,41 @@ const tasks = [
   },
 ];
 
+const beat = createHeartbeat((error) =>
+  logError("The heartbeat file could not be written", {
+    error: { message: error instanceof Error ? error.message : String(error) },
+  }),
+);
+
 async function call(path) {
+  // A call ends within 30 seconds, so the heartbeat is never older than that
+  // while the scheduler works, also when every call fails.
+  beat();
   try {
     const response = await fetch(`${baseUrl}${path}`, {
       headers: { authorization: `Bearer ${cronSecret}` },
       signal: AbortSignal.timeout(30_000),
     });
     if (!response.ok) {
-      console.error(`${path} failed with HTTP ${response.status}`);
+      logError("Scheduled call failed", { path, status: response.status });
       return false;
     }
     return true;
   } catch (error) {
-    console.error(
-      `${path} failed:`,
-      error instanceof Error ? error.message : "unknown error",
-    );
+    logError("Scheduled call failed", {
+      path,
+      error: {
+        message: error instanceof Error ? error.message : "unknown error",
+        // fetch keeps the reason, such as ECONNREFUSED, on the cause.
+        code: error?.cause?.code,
+      },
+    });
     return false;
   }
 }
 
 while (!stopping) {
+  beat();
   const now = Date.now();
   for (const task of tasks) {
     if (task.dueAt > now) continue;

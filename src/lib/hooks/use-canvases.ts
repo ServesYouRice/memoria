@@ -12,6 +12,7 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
+import type { CanvasAccessSummary } from "@/lib/sharing/access-summary";
 import {
   canvasListResponseSchema,
   sharedCanvasResponseSchema,
@@ -30,11 +31,8 @@ export interface Canvas {
   isPublic?: boolean;
   createdAt: string;
   updatedAt: string;
-  shares?: Array<{
-    id: string;
-    role: "VIEW" | "COMMENT" | "EDIT";
-    createdAt: string;
-  }>;
+  /** Who can see it; null for a canvas someone else owns. */
+  access?: CanvasAccessSummary | null;
   accessLevel?: "OWNER" | "EDIT" | "COMMENT" | "VIEW";
 }
 

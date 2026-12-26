@@ -21,6 +21,7 @@ import {
   NotFoundError,
   ServiceUnavailableError,
 } from "@/lib/errors";
+import { logger } from "@/lib/logger";
 
 describe("errorResponse Sentry reporting", () => {
   beforeEach(() => {
@@ -65,5 +66,21 @@ describe("sentry.server.config", () => {
     };
     const kept = options.beforeSend ? options.beforeSend(event) : event;
     expect(kept).toBe(event);
+  });
+});
+
+describe("errorResponse log line", () => {
+  it("never holds the token of a share, embed or invitation address", () => {
+    const log = vi.spyOn(logger, "error").mockImplementation(() => undefined);
+    for (const path of [
+      "/api/v1/share/tok-secret",
+      "/api/v1/share-invitations/tok-secret/accept",
+      "/embed/tok-secret?x=tok-secret",
+    ]) {
+      errorResponse(new NotFoundError("missing"), path);
+    }
+    expect(log).toHaveBeenCalledTimes(3);
+    expect(JSON.stringify(log.mock.calls)).not.toContain("tok-secret");
+    log.mockRestore();
   });
 });

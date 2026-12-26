@@ -4,6 +4,7 @@ import { prisma } from "../src/lib/db";
 import { runOutboxWorker } from "../src/lib/outbox/worker";
 import { readOutboxQueueAges } from "../src/lib/outbox/repository";
 import { createLogger } from "../src/lib/logger";
+import { createHeartbeat } from "./lib/heartbeat.mjs";
 import { createUploadDeleteHandler } from "../src/lib/uploads/outbox-handler";
 import {
   DIRECT_UPLOAD_EXPIRE_JOB,
@@ -203,6 +204,9 @@ await runOutboxWorker({
     [VIDEO_TRANSCRIPT_JOB]: VIDEO_TRANSCRIPT_TIMEOUT_MS,
   },
   concurrency: Number(process.env.OUTBOX_CONCURRENCY || 4),
+  onProgress: createHeartbeat((error) =>
+    logger.error({ error }, "The heartbeat file could not be written"),
+  ),
 });
 clearInterval(queueTimer);
 await queueObservation;

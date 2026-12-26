@@ -15,6 +15,9 @@ import { outboxJobClass } from "./job-class";
 
 const logger = createLogger("outbox-worker");
 
+/** How long after its deadline a job may take to record its result. */
+const JOB_OVERDUE_GRACE_MS = 60_000;
+
 export class OutboxHandlerTimeoutError extends Error {
   readonly retryable = true;
 
@@ -57,6 +60,12 @@ export async function runOutboxWorker(options: {
   handlerTimeoutMsByType?: Record<string, number>;
   concurrency?: number;
   owner?: string;
+  /**
+   * Called while the worker makes progress: on every turn of the loop, unless
+   * a job holds its slot long after its deadline. A failed claim counts as
+   * progress, since a restart does not bring a database back.
+   */
+  onProgress?: () => void;
 }) {
   const owner = options.owner || `worker-${nanoid(10)}`;
   const pollMs = options.pollMs || 1000;
@@ -225,6 +234,13 @@ export async function runOutboxWorker(options: {
 
   type ClaimedJob = Awaited<ReturnType<typeof claimOutboxJobs>>[number];
   const inFlight = new Set<Promise<void>>();
+  /** When each running job counts as stuck. */
+  const overdueAt = new Map<Promise<void>, number>();
+  const reportProgress = () => {
+    const now = Date.now();
+    for (const at of overdueAt.values()) if (now > at) return;
+    options.onProgress?.();
+  };
   const start = (job: ClaimedJob) => {
     const jobClass = outboxJobClass(job.type);
     running[jobClass] += 1;
@@ -247,17 +263,30 @@ export async function runOutboxWorker(options: {
       })
       .finally(() => {
         inFlight.delete(run);
+        overdueAt.delete(run);
         running[jobClass] -= 1;
       });
     inFlight.add(run);
+    overdueAt.set(
+      run,
+      Date.now() +
+        (options.handlerTimeoutMsByType?.[job.type] || handlerTimeoutMs) +
+        JOB_OVERDUE_GRACE_MS,
+    );
   };
 
   // Claim into free slots as soon as any job finishes, instead of waiting
   // for a whole batch, so one slow job never leaves the other slots idle.
   while (!options.signal.aborted) {
+    reportProgress();
     const free = concurrency - inFlight.size;
     if (free <= 0) {
-      await Promise.race(inFlight);
+      // Wake at the poll interval too, so long jobs in every slot still
+      // count as progress.
+      await Promise.race([
+        waitForNextPoll(options.signal, pollMs),
+        ...inFlight,
+      ]);
       continue;
     }
 

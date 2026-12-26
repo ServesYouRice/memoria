@@ -78,7 +78,9 @@ endpoint or change export status. It removes partial output on failure; the
 operator must remove successful output after delivery. Do not raise the shared
 worker's size limits to fulfill a single large request.
 
-Exports are retained for 24 hours after completion. Cancellation is checked
+Exports are retained for 24 hours after completion, however long they waited in
+the queue. Settings lists the recent ones, so a person can leave the page and
+come back for the file. Cancellation is checked
 between pages and upload chunks; a cancellation request marks the export
 cancelled and schedules deletion of any already-written object. A durable
 delete job also removes expired output. See

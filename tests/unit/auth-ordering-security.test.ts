@@ -286,6 +286,7 @@ describe("auth ordering and capability handling (IMP-041)", () => {
         shareToken: "secret_share_token_xyz",
         createdAt: new Date("2026-08-01T00:00:00Z"),
         updatedAt: new Date("2026-08-01T00:00:00Z"),
+        _count: { shares: 1, shareInvitations: 2, embeds: 0 },
       };
 
       vi.mocked(prisma.canvas.findUnique).mockResolvedValue(canvasMock as any);
@@ -308,6 +309,7 @@ describe("auth ordering and capability handling (IMP-041)", () => {
       expect(ownerRes.status).toBe(200);
       expect(ownerBody.shareToken).toBe("secret_share_token_xyz");
       expect(ownerBody.accessLevel).toBe("OWNER");
+      expect(ownerBody.access).toEqual({ people: 1, invited: 2, embeds: 0 });
 
       // Case 2: Collaborator (non-owner) requests canvas metadata
       vi.mocked(requireAuth).mockResolvedValue({
@@ -331,6 +333,7 @@ describe("auth ordering and capability handling (IMP-041)", () => {
       const collabBody = await collabRes.json();
 
       expect(collabRes.status).toBe(200);
+      expect(collabBody.access).toBeNull();
       expect(collabBody.shareToken).toBeNull();
       expect(collabBody.accessLevel).toBe("EDIT");
     });

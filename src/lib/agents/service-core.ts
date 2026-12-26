@@ -22,7 +22,6 @@ import {
   DEFAULT_SUGGESTION_TTL_DAYS,
   AGENT_CAPABILITY_RUNGS,
 } from "@/lib/agents/constants";
-import { sanitizeComment } from "@/lib/sanitization";
 import { parseCanvasItemContent } from "@/lib/validation/canvas-item";
 import { ItemType } from "@/types/canvas";
 import { lockCanvasForMutation } from "@/lib/canvas/mutation-lock";
@@ -513,6 +512,8 @@ export async function createCanvasItemWrite(input: {
   summary: string;
   rung?: number;
   actionKind?: AgentActionKind;
+  /** Refuses the write under the canvas lock, before anything is stored. */
+  assertLocked?: (tx: Prisma.TransactionClient) => Promise<void>;
   /** Extra writes that must commit with the item (e.g. its enrichment job). */
   afterCreate?: (
     tx: Prisma.TransactionClient,
@@ -532,6 +533,7 @@ export async function createCanvasItemWrite(input: {
   return prisma.$transaction(async (tx) => {
     await lockCanvasForMutation(tx, input.canvasId);
     await getOwnedCanvasTx(tx, input.actor.userId, input.canvasId);
+    await input.assertLocked?.(tx);
     await assertCanvasItemCapacity(tx, input.canvasId);
     const normalizedItem = input.resolvePlacement
       ? { ...validatedItem, ...(await input.resolvePlacement(tx)) }
@@ -784,7 +786,10 @@ export async function createCanvasItemComment(input: {
   content: string;
   summary: string;
 }) {
-  const sanitizedContent = sanitizeComment(input.content);
+  // Plain text, as a person's comment: stored as typed (trimmed) and only
+  // ever rendered as text.
+  const content = input.content.trim();
+  if (!content) throw new BadRequestError("Comment cannot be empty");
 
   return prisma.$transaction(async (tx) => {
     const item = await getCanvasItemScopeTx(
@@ -805,7 +810,7 @@ export async function createCanvasItemComment(input: {
         summary: input.summary,
         requestFingerprint: buildRequestFingerprint({
           itemId: input.itemId,
-          content: sanitizedContent,
+          content,
           summary: input.summary,
         }),
       },
@@ -827,7 +832,7 @@ export async function createCanvasItemComment(input: {
       data: {
         itemId: input.itemId,
         userId: input.actor.userId,
-        content: sanitizedContent,
+        content,
       },
     });
 
