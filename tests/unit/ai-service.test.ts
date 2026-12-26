@@ -14,8 +14,8 @@ import {
   readImageText,
   summarizeCanvas,
 } from "@/lib/ai/service";
-import { AiUpstreamError } from "@/lib/ai/providers";
-import { AiProviderError } from "@/lib/ai/errors";
+import { AiUpstreamError, answerLimitError } from "@/lib/ai/providers";
+import { AiAnswerLimitError, AiProviderError } from "@/lib/ai/errors";
 import { ServiceUnavailableError } from "@/lib/errors";
 
 function resolved(overrides: Record<string, unknown> = {}) {
@@ -209,5 +209,13 @@ describe("providerFailure credential flagging", () => {
       "cred-1",
       "fp-1",
     );
+  });
+
+  it("says so when the model spent the whole limit on thinking", async () => {
+    readImageProvider(200);
+    const provider = await resolutionMocks.resolveAiProvider();
+    provider.adapter.readImage.mockRejectedValue(answerLimitError("anthropic"));
+    await expect(read()).rejects.toBeInstanceOf(AiAnswerLimitError);
+    expect(resolutionMocks.markAiCredentialRejected).not.toHaveBeenCalled();
   });
 });

@@ -95,10 +95,12 @@ export interface AiProviderAdapter {
  * credential instead of retrying it on every request.
  */
 /**
- * What a provider's error body says, reduced to a word (IMP-102). The body
- * itself is never kept: it can echo prompt content.
+ * Why a request failed, reduced to a word (IMP-102): "credit" and "model" come
+ * from the provider's error body, which is never kept (it can echo prompt
+ * content). "answer-limit" is a reply that ended at the token limit before its
+ * first word: the model spent the whole limit on thinking.
  */
-export type AiUpstreamHint = "credit" | "model";
+export type AiUpstreamHint = "credit" | "model" | "answer-limit";
 
 export function hintFromErrorBody(
   body: Buffer | null,
@@ -140,6 +142,17 @@ export class AiUpstreamError extends Error {
   get authFailed(): boolean {
     return this.status === 401;
   }
+}
+
+/** The error for a reply that ended at the token limit without an answer. */
+export function answerLimitError(adapter: AiAdapterId): AiUpstreamError {
+  return new AiUpstreamError(
+    adapter,
+    200,
+    "The answer limit was used up before the answer began",
+    null,
+    "answer-limit",
+  );
 }
 
 export const AI_PROVIDER_TIMEOUT_MS = 60_000;

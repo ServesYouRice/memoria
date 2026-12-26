@@ -51,3 +51,12 @@ export class AiProviderError extends ApiError {
     );
   }
 }
+
+/** The model spent its whole answer limit on thinking and gave no answer. */
+export class AiAnswerLimitError extends AiProviderError {
+  constructor() {
+    super(
+      "The AI model spent its whole answer limit on thinking and gave no answer. Try again, or pick another model in Settings.",
+    );
+  }
+}

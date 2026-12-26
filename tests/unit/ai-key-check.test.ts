@@ -28,10 +28,14 @@ import {
   checkAiKey,
   classifyKeyCheckError,
 } from "@/lib/ai/key-check";
-import { AiUpstreamError, hintFromErrorBody } from "@/lib/ai/providers";
+import {
+  AiUpstreamError,
+  hintFromErrorBody,
+  type AiUpstreamHint,
+} from "@/lib/ai/providers";
 import { AiBudgetError } from "@/lib/ai/errors";
 
-const upstream = (status: number, hint?: "credit" | "model") =>
+const upstream = (status: number, hint?: AiUpstreamHint) =>
   new AiUpstreamError("openai-compatible", status, "x", null, hint);
 
 afterEach(() => vi.clearAllMocks());
@@ -145,5 +149,23 @@ describe("checkAiKey (IMP-102)", () => {
       message: AI_KEY_MESSAGES["wrong-key"],
     });
     expect(JSON.stringify(result)).not.toContain("bad");
+  });
+
+  it("accepts a key whose model spent the tiny limit on thinking", async () => {
+    mocks.runBudgetedAi.mockImplementation(
+      async (_user: string, _input: unknown, run: () => Promise<unknown>) => ({
+        value: await run(),
+        usage: null,
+      }),
+    );
+    mocks.generateText.mockRejectedValue(upstream(200, "answer-limit"));
+    const result = await checkAiKey({
+      userId: "user-1",
+      provider: "GEMINI",
+      model: "gemini-2.5-pro",
+      apiKey: "k",
+      baseUrl: null,
+    });
+    expect(result).toEqual({ ok: true, message: AI_KEY_MESSAGES.ok });
   });
 });
