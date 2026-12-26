@@ -11,10 +11,8 @@ import {
   Skeleton,
   Typography,
 } from "@mui/material";
-import {
-  PeopleOutlined as SharedIcon,
-  Public as PublicIcon,
-} from "@mui/icons-material";
+import { CanvasAccessChips } from "@/components/canvas/CanvasAccessChips";
+import type { CanvasAccessSummary } from "@/lib/sharing/access-summary";
 import { appColor, motion } from "@/lib/theme";
 
 /** Placeholder colours for cards without a preview, picked by name. */
@@ -57,10 +55,10 @@ export interface CanvasCardProps {
   index?: number;
   /** Grid card (default) or compact horizontal list row. */
   variant?: "grid" | "list";
-  /** Subtle metadata chip when the canvas has a public link enabled. */
+  /** The canvas has a public link; shown together with `access`. */
   isPublic?: boolean;
-  /** Subtle metadata chip when the canvas is shared with collaborators. */
-  isShared?: boolean;
+  /** Who can see the canvas; without it the card says nothing about access. */
+  access?: CanvasAccessSummary | null;
   /** Optional item count metadata chip when provided by the caller. */
   itemCount?: number;
 }
@@ -78,15 +76,14 @@ export function CanvasCard({
   index = 0,
   variant = "grid",
   isPublic = false,
-  isShared = false,
+  access,
   itemCount,
 }: CanvasCardProps) {
   const [imageError, setImageError] = useState(false);
   const placeholder = placeholderFor(name);
   const showPreview = Boolean(thumbnail) && !imageError;
   const isList = variant === "list";
-  const hasMetadataChips =
-    isPublic || isShared || typeof itemCount === "number";
+  const hasMetadataChips = Boolean(access) || typeof itemCount === "number";
 
   const metadataChips = hasMetadataChips ? (
     <Box
@@ -111,33 +108,7 @@ export function CanvasCard({
           }}
         />
       )}
-      {isPublic && (
-        <Chip
-          size="small"
-          variant="outlined"
-          color="primary"
-          icon={<PublicIcon sx={{ fontSize: "13px !important" }} />}
-          label="Public"
-          sx={{
-            height: 20,
-            fontSize: "0.7rem",
-          }}
-        />
-      )}
-      {isShared && (
-        <Chip
-          size="small"
-          variant="outlined"
-          icon={<SharedIcon sx={{ fontSize: "13px !important" }} />}
-          label="Shared"
-          sx={{
-            height: 20,
-            fontSize: "0.7rem",
-            color: "text.secondary",
-            borderColor: "divider",
-          }}
-        />
-      )}
+      {access && <CanvasAccessChips isPublic={isPublic} access={access} />}
     </Box>
   ) : null;
 

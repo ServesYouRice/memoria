@@ -380,6 +380,8 @@ function CanvasBoardContent({ canvasId }: CanvasBoardProps) {
     updateCanvasName,
     refreshMetadata,
     accessLevel,
+    canvasIsPublic,
+    canvasAccess,
   } = useCanvasData({ canvasId, viewportSize: stageSize });
   // IMP-042: the collaborative document's save and access state.
   const documentSession = useCanvasDocument();
@@ -2190,6 +2192,12 @@ function CanvasBoardContent({ canvasId }: CanvasBoardProps) {
         onPresentationMode={() => setPresentationMode((active) => !active)}
         isPresentationMode={isPresentationMode}
         canManageCanvas={isOwner}
+        isPublic={canvasIsPublic}
+        access={canvasAccess}
+        onAccessChange={() =>
+          // The dashboard cards show it too.
+          void queryClient.invalidateQueries({ queryKey: canvasKeys.all })
+        }
         timer={sharedTimer}
         onTimerCommand={sendTimerCommand}
         canControlTimer={canEdit}

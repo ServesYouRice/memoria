@@ -62,6 +62,11 @@ import {
   describeSyncProblem,
   type SyncProblem,
 } from "@/features/canvas/save-status";
+import { CanvasAccessChips } from "@/components/canvas/CanvasAccessChips";
+import {
+  canvasAccessStates,
+  type CanvasAccessSummary,
+} from "@/lib/sharing/access-summary";
 import { SyncProblemNotice } from "./SyncProblemNotice";
 
 import { useThemeMode } from "@/lib/theme-context";
@@ -208,6 +213,10 @@ export interface CanvasHeaderProps {
   onPresentationMode?: () => void;
   isPresentationMode?: boolean;
   canManageCanvas?: boolean;
+  /** Who can see the canvas, for its owner. */
+  isPublic?: boolean;
+  access?: CanvasAccessSummary | null;
+  onAccessChange?: () => void;
   saveStatus?: AutosaveStatus;
   saveError?: string | null;
   /**
@@ -286,6 +295,9 @@ export function CanvasHeader({
   onPresentationMode,
   isPresentationMode = false,
   canManageCanvas = true,
+  isPublic = false,
+  access,
+  onAccessChange,
   saveStatus,
   saveError,
   offlineChanges,
@@ -784,6 +796,18 @@ export function CanvasHeader({
                 />
               </MenuItem>
             )}
+            {access && canManageCanvas && (
+              <MenuItem disabled key="access" sx={{ opacity: "1 !important" }}>
+                <ListItemIcon>
+                  <ShareIcon fontSize="small" />
+                </ListItemIcon>
+                <ListItemText
+                  primary={canvasAccessStates(isPublic, access)
+                    .map((state) => state.label)
+                    .join(" · ")}
+                />
+              </MenuItem>
+            )}
             {renderGroupedMenuItems(entries, (entry) => (
               <MenuItem
                 key={entry.key}
@@ -812,6 +836,7 @@ export function CanvasHeader({
             onClose={() => setShareDialogOpen(false)}
             canvasId={canvasId}
             canvasName={canvasName}
+            onAccessChange={onAccessChange}
           />
         )}
       </AppBar>
@@ -1005,6 +1030,12 @@ export function CanvasHeader({
             </>
           )}
         </Box>
+
+        {access && canManageCanvas && (
+          <Box sx={{ display: { sm: "none", lg: "block" }, flexShrink: 0 }}>
+            <CanvasAccessChips isPublic={isPublic} access={access} />
+          </Box>
+        )}
 
         {saveDisplay && (
           <Tooltip title={saveTooltip}>
@@ -1225,6 +1256,7 @@ export function CanvasHeader({
           onClose={() => setShareDialogOpen(false)}
           canvasId={canvasId}
           canvasName={canvasName}
+          onAccessChange={onAccessChange}
         />
       )}
     </AppBar>

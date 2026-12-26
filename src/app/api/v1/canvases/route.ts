@@ -9,6 +9,10 @@ import { ActivityType, logActivity } from "@/lib/activity";
 import { assertCanvasCapacity } from "@/lib/policy/capacity";
 import { validatedJson } from "@/lib/api/response";
 import { canvasListResponseSchema } from "@/lib/api/response-schemas";
+import {
+  canvasAccessCounts,
+  toCanvasAccessSummary,
+} from "@/lib/sharing/access-summary";
 
 // IMP-136: optional sort and name filter. With neither, the order stays
 // newest edit first, as before.
@@ -78,12 +82,14 @@ export const GET = withApiHandler(async (request: NextRequest) => {
       isPublic: true,
       createdAt: true,
       updatedAt: true,
+      _count: canvasAccessCounts(),
     },
   });
 
   return validatedJson(canvasListResponseSchema, {
-    canvases: canvases.map((canvas) => ({
+    canvases: canvases.map(({ _count, ...canvas }) => ({
       ...canvas,
+      access: toCanvasAccessSummary(_count),
       thumbnailRevision: canvas.thumbnailRevision.toString(),
     })),
     pagination: {

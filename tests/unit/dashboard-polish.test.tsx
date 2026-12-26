@@ -28,9 +28,7 @@ const state = vi.hoisted(() => ({
       name: "Lisbon weekend",
       workspaceId: "w-home",
       isPublic: true,
-      shares: [
-        { id: "s1", role: "EDIT", createdAt: "2026-11-01T00:00:00.000Z" },
-      ],
+      access: { people: 1, invited: 0, embeds: 0 },
       updatedAt: "2026-11-01T00:00:00.000Z",
       thumbnailKey: null,
     },
@@ -39,7 +37,7 @@ const state = vi.hoisted(() => ({
       name: "Project roadmap",
       workspaceId: "w-work",
       isPublic: false,
-      shares: [],
+      access: { people: 0, invited: 0, embeds: 0 },
       updatedAt: "2026-11-02T00:00:00.000Z",
       thumbnailKey: null,
     },
@@ -183,15 +181,15 @@ describe("Dashboard Phase 3 UX polish", () => {
     expect(state.push).toHaveBeenCalledWith("/dashboard");
   });
 
-  it("surfaces subtle Public and Shared metadata chips on dashboard cards", () => {
+  it("surfaces who can see each canvas in metadata chips on dashboard cards", () => {
     render(<DashboardContent />);
-    expect(screen.getByText("Public")).toBeTruthy();
-    expect(screen.getByText("Shared")).toBeTruthy();
+    expect(screen.getByText("Public link")).toBeTruthy();
+    expect(screen.getByText("Shared with 1")).toBeTruthy();
   });
 });
 
 describe("CanvasCard metadata and list variant", () => {
-  it("renders item count, Public, and Shared chips without extra interactive elements", () => {
+  it("renders item count and access chips without extra interactive elements", () => {
     render(
       <CanvasCard
         name="Design sprint"
@@ -199,12 +197,12 @@ describe("CanvasCard metadata and list variant", () => {
         variant="list"
         itemCount={4}
         isPublic
-        isShared
+        access={{ people: 1, invited: 0, embeds: 0 }}
       />,
     );
     expect(screen.getByText("4 items")).toBeTruthy();
-    expect(screen.getByText("Public")).toBeTruthy();
-    expect(screen.getByText("Shared")).toBeTruthy();
+    expect(screen.getByText("Public link")).toBeTruthy();
+    expect(screen.getByText("Shared with 1")).toBeTruthy();
     expect(screen.queryAllByRole("link")).toHaveLength(1);
     expect(screen.queryByRole("button")).toBeNull();
   });

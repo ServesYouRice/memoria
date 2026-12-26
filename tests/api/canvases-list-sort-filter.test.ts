@@ -127,6 +127,11 @@ beforeEach(() => {
           thumbnailKey: null,
           thumbnailRevision: BigInt(0),
           isPublic: false,
+          _count: {
+            shares: row.id === "ccanvas00001" ? 2 : 0,
+            shareInvitations: row.id === "ccanvas00002" ? 1 : 0,
+            embeds: 0,
+          },
         })),
   );
 });
@@ -194,4 +199,30 @@ describe("GET /api/v1/canvases sort and filter (IMP-136)", () => {
       expect(mocks.findMany).not.toHaveBeenCalled();
     },
   );
+
+  it("says who can see each canvas as counts only", async () => {
+    const { body } = await list();
+    const access = Object.fromEntries(
+      body.canvases.map((canvas: { name: string; access: unknown }) => [
+        canvas.name,
+        canvas.access,
+      ]),
+    );
+    expect(access).toEqual({
+      "Lisbon weekend": { people: 2, invited: 0, embeds: 0 },
+      "garden plans": { people: 0, invited: 1, embeds: 0 },
+      "Garage sale": { people: 0, invited: 0, embeds: 0 },
+      Apples: { people: 0, invited: 0, embeds: 0 },
+    });
+    expect(body.canvases[0]).not.toHaveProperty("_count");
+    // Only invitations and embeds that still work count.
+    const now = expect.any(Date);
+    expect(mocks.findMany.mock.calls[0][0].select._count.select).toEqual({
+      shares: true,
+      shareInvitations: {
+        where: { respondedAt: null, expiresAt: { gt: now } },
+      },
+      embeds: { where: { revokedAt: null, expiresAt: { gt: now } } },
+    });
+  });
 });
