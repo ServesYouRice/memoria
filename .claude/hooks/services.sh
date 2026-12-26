@@ -58,7 +58,7 @@ start_redis() {
     --user default off \
     --user admin on ">$admin" '~*' '&*' '+@all' \
     --user memoria on ">$app" resetkeys '~memoria:*' resetchannels '&memoria:*' \
-      '+@all' '-@admin' '-@dangerous' '+info' >/dev/null &
+      '+@all' '-@admin' '-@dangerous' '-scan' '-randomkey' '+info' >/dev/null &
   REDIS_PID=$!
   for _ in $(seq 1 100); do
     redis-cli -p "$port" --no-auth-warning --user admin --pass "$admin" ping 2>/dev/null | grep -q PONG && break

@@ -1,8 +1,9 @@
 // Runs tests/redis against a real Valkey whose app user carries the shared
 // cluster's ACL (IMP-073): keys and channels only under "memoria:", no
-// @admin or @dangerous commands except INFO. Starts a throwaway container on a
-// random loopback port unless REDIS_ACL_TEST_URL and REDIS_ACL_ADMIN_URL
-// already name a server set up that way.
+// @admin or @dangerous commands except INFO, and no SCAN or RANDOMKEY.
+// Starts a throwaway container on a random loopback port unless
+// REDIS_ACL_TEST_URL and REDIS_ACL_ADMIN_URL already name a server set up that
+// way.
 import { spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { getDockerCommand } from './lib/runtime.mjs';
@@ -19,6 +20,8 @@ const APP_ACL = [
   '+@all',
   '-@admin',
   '-@dangerous',
+  '-scan',
+  '-randomkey',
   '+info',
 ];
 

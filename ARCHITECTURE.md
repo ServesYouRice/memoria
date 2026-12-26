@@ -54,10 +54,11 @@ realtime replicas behind the gateway.
 - **Redis** is required in production for cache/shared-state support and
   collaboration fanout across instances. Every key and pub/sub channel lives
   under `REDIS_KEY_PREFIX` (default `memoria:`; IMP-073): the client sets
-  ioredis `keyPrefix`, and channels and `SCAN` patterns add it through
-  `src/lib/cache/redis-keys.ts`. `KEYS` is never used. This fits the shared
-  Valkey's ACL (`~memoria:*`, `&memoria:*`, no `@dangerous`); `pnpm test:redis`
-  runs against that ACL.
+  ioredis `keyPrefix`, and channels add it through
+  `src/lib/cache/redis-keys.ts`. `KEYS`, `SCAN` and `RANDOMKEY` are never used.
+  This fits the shared Valkey's ACL (`~memoria:*`, `&memoria:*`, no
+  `@dangerous`, no `SCAN` or `RANDOMKEY`); `pnpm test:redis` runs against that
+  ACL.
 - **S3-compatible object storage** is required in production for uploads.
   Production targets Cloudflare R2; the local and self-host stack runs
   SeaweedFS under the `minio` host name.
