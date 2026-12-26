@@ -9,19 +9,23 @@ import {
   publishPlacementChanged,
 } from "@/lib/placements/placements";
 
+type Publish = (channel: string, message: string) => Promise<unknown>;
+
+async function publishToRedis(channel: string, message: string) {
+  const redis = getRedisClient();
+  if (redis) return redis.publish(channel, message);
+  // Development without Redis has no subscriber on any channel, so there is
+  // nobody to tell; failing would only pile up dead letters. Production, and a
+  // Redis that is configured but unusable, still fail so the job is retried.
+  if (!process.env.REDIS_URL && process.env.NODE_ENV !== "production") return;
+  throw new Error("Redis is unavailable for committed event fanout.");
+}
+
 const payloadSchema = z.object({ eventId: z.string().cuid() }).strict();
 
 export function createCanvasEventHandler(
   prisma: PrismaClient,
-  publish: (channel: string, message: string) => Promise<unknown> = async (
-    channel,
-    message,
-  ) => {
-    const redis = getRedisClient();
-    if (!redis)
-      throw new Error("Redis is unavailable for committed event fanout.");
-    return redis.publish(channel, message);
-  },
+  publish: Publish = publishToRedis,
 ): OutboxHandler {
   return async (job) => {
     const { eventId } = payloadSchema.parse(job.payload);
@@ -49,14 +53,7 @@ export function createCanvasEventHandler(
 
 export function createCanvasRestoreEventHandler(
   prisma: PrismaClient,
-  publish: (channel: string, message: string) => Promise<unknown> = async (
-    channel,
-    message,
-  ) => {
-    const redis = getRedisClient();
-    if (!redis) throw new Error("Redis is unavailable for restore fanout.");
-    return redis.publish(channel, message);
-  },
+  publish: Publish = publishToRedis,
 ): OutboxHandler {
   return async (job) => {
     const { eventId } = payloadSchema.parse(job.payload);
