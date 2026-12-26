@@ -71,11 +71,15 @@ export function createReminderSweepHandler(
     for (;;) {
       if (context?.signal.aborted) throw context.signal.reason;
       const due = await prisma.itemReminder.findMany({
-        where: dueReminderWhere(at),
+        // By key, not with a Prisma cursor: its row may be fired, cancelled or
+        // deleted between pages, which would skip other due reminders.
+        where: {
+          ...dueReminderWhere(at),
+          ...(cursor ? { id: { gt: cursor } } : {}),
+        },
         select: { id: true, remindAt: true },
         orderBy: { id: "asc" },
         take: SWEEP_PAGE_SIZE,
-        ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
       });
       if (due.length === 0) return;
       await enqueueOutboxJobs(

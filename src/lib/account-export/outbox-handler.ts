@@ -211,6 +211,10 @@ export async function buildArchive(
     counts[recordType] = (counts[recordType] || 0) + 1;
   };
 
+  // Pages continue after the last key by value (`gt`), never with a Prisma
+  // `cursor`: a cursor row that is deleted meanwhile yields an empty page, and
+  // one that left the section makes `skip` drop a row of the account. Both
+  // would leave rows out of the archive without an error.
   const writePages = async <T extends { id: string }>(
     recordType: string,
     fetchPage: (cursor: string | undefined) => Promise<T[]>,
@@ -257,10 +261,12 @@ export async function buildArchive(
 
     await writePages("workspace", (cursor) =>
       prisma.workspace.findMany({
-        where: { userId: input.userId },
+        where: {
+          userId: input.userId,
+          ...(cursor ? { id: { gt: cursor } } : {}),
+        },
         orderBy: { id: "asc" },
         take: ACCOUNT_EXPORT_PAGE_SIZE,
-        ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
         select: {
           id: true,
           name: true,
@@ -271,10 +277,12 @@ export async function buildArchive(
     );
     await writePages("canvas", (cursor) =>
       prisma.canvas.findMany({
-        where: { userId: input.userId },
+        where: {
+          userId: input.userId,
+          ...(cursor ? { id: { gt: cursor } } : {}),
+        },
         orderBy: { id: "asc" },
         take: ACCOUNT_EXPORT_PAGE_SIZE,
-        ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
         select: {
           id: true,
           name: true,
@@ -294,10 +302,12 @@ export async function buildArchive(
     );
     await writePages("canvasItem", (cursor) =>
       prisma.canvasItem.findMany({
-        where: { canvas: { userId: input.userId } },
+        where: {
+          canvas: { userId: input.userId },
+          ...(cursor ? { id: { gt: cursor } } : {}),
+        },
         orderBy: { id: "asc" },
         take: ACCOUNT_EXPORT_PAGE_SIZE,
-        ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
         select: {
           id: true,
           canvasId: true,
@@ -325,10 +335,12 @@ export async function buildArchive(
       for (;;) {
         await assertNotCancelled(prisma, input.exportId, input.signal);
         const rows = await prisma.itemPageCopy.findMany({
-          where: { item: { canvas: { userId: input.userId } } },
+          where: {
+            item: { canvas: { userId: input.userId } },
+            ...(cursor ? { itemId: { gt: cursor } } : {}),
+          },
           orderBy: { itemId: "asc" },
           take: ACCOUNT_EXPORT_PAGE_SIZE,
-          ...(cursor ? { cursor: { itemId: cursor }, skip: 1 } : {}),
           select: {
             itemId: true,
             url: true,
@@ -350,10 +362,12 @@ export async function buildArchive(
       for (;;) {
         await assertNotCancelled(prisma, input.exportId, input.signal);
         const rows = await prisma.itemPageCapture.findMany({
-          where: { item: { canvas: { userId: input.userId } } },
+          where: {
+            item: { canvas: { userId: input.userId } },
+            ...(cursor ? { itemId: { gt: cursor } } : {}),
+          },
           orderBy: { itemId: "asc" },
           take: ACCOUNT_EXPORT_PAGE_SIZE,
-          ...(cursor ? { cursor: { itemId: cursor }, skip: 1 } : {}),
           select: {
             itemId: true,
             url: true,
@@ -373,10 +387,12 @@ export async function buildArchive(
       for (;;) {
         await assertNotCancelled(prisma, input.exportId, input.signal);
         const rows = await prisma.itemTranscript.findMany({
-          where: { item: { canvas: { userId: input.userId } } },
+          where: {
+            item: { canvas: { userId: input.userId } },
+            ...(cursor ? { itemId: { gt: cursor } } : {}),
+          },
           orderBy: { itemId: "asc" },
           take: ACCOUNT_EXPORT_PAGE_SIZE,
-          ...(cursor ? { cursor: { itemId: cursor }, skip: 1 } : {}),
           select: {
             itemId: true,
             url: true,
@@ -394,10 +410,12 @@ export async function buildArchive(
     }
     await writePages("itemVideoNote", (cursor) =>
       prisma.itemVideoNote.findMany({
-        where: { item: { canvas: { userId: input.userId } } },
+        where: {
+          item: { canvas: { userId: input.userId } },
+          ...(cursor ? { id: { gt: cursor } } : {}),
+        },
         orderBy: { id: "asc" },
         take: ACCOUNT_EXPORT_PAGE_SIZE,
-        ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
         select: {
           id: true,
           itemId: true,
@@ -458,10 +476,10 @@ export async function buildArchive(
         where: {
           canvas: { userId: input.userId },
           item: { canvas: { userId: input.userId } },
+          ...(cursor ? { id: { gt: cursor } } : {}),
         },
         orderBy: { id: "asc" },
         take: ACCOUNT_EXPORT_PAGE_SIZE,
-        ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
       }),
     );
     await writePages("itemConnection", (cursor) =>
@@ -470,26 +488,30 @@ export async function buildArchive(
           canvas: { userId: input.userId },
           fromItem: { canvas: { userId: input.userId } },
           toItem: { canvas: { userId: input.userId } },
+          ...(cursor ? { id: { gt: cursor } } : {}),
         },
         orderBy: { id: "asc" },
         take: ACCOUNT_EXPORT_PAGE_SIZE,
-        ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
       }),
     );
     await writePages("itemReminder", (cursor) =>
       prisma.itemReminder.findMany({
-        where: { userId: input.userId },
+        where: {
+          userId: input.userId,
+          ...(cursor ? { id: { gt: cursor } } : {}),
+        },
         orderBy: { id: "asc" },
         take: ACCOUNT_EXPORT_PAGE_SIZE,
-        ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
       }),
     );
     await writePages("canvasShare", (cursor) =>
       prisma.canvasShare.findMany({
-        where: { canvas: { userId: input.userId } },
+        where: {
+          canvas: { userId: input.userId },
+          ...(cursor ? { id: { gt: cursor } } : {}),
+        },
         orderBy: { id: "asc" },
         take: ACCOUNT_EXPORT_PAGE_SIZE,
-        ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
         select: {
           id: true,
           canvasId: true,
@@ -508,10 +530,10 @@ export async function buildArchive(
             { userId: input.userId },
             { item: { canvas: { userId: input.userId } } },
           ],
+          ...(cursor ? { id: { gt: cursor } } : {}),
         },
         orderBy: { id: "asc" },
         take: ACCOUNT_EXPORT_PAGE_SIZE,
-        ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
         select: {
           id: true,
           itemId: true,
@@ -525,10 +547,12 @@ export async function buildArchive(
     );
     await writePages("activity", (cursor) =>
       prisma.activity.findMany({
-        where: { userId: input.userId },
+        where: {
+          userId: input.userId,
+          ...(cursor ? { id: { gt: cursor } } : {}),
+        },
         orderBy: { id: "asc" },
         take: ACCOUNT_EXPORT_PAGE_SIZE,
-        ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
         select: {
           id: true,
           type: true,
@@ -542,10 +566,12 @@ export async function buildArchive(
     );
     await writePages("notificationPreference", (cursor) =>
       prisma.notificationPreference.findMany({
-        where: { userId: input.userId },
+        where: {
+          userId: input.userId,
+          ...(cursor ? { id: { gt: cursor } } : {}),
+        },
         orderBy: { id: "asc" },
         take: ACCOUNT_EXPORT_PAGE_SIZE,
-        ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
         select: {
           id: true,
           type: true,
@@ -561,10 +587,12 @@ export async function buildArchive(
     for (;;) {
       await assertNotCancelled(prisma, input.exportId, input.signal);
       const assets = await prisma.uploadAsset.findMany({
-        where: { userId: input.userId },
+        where: {
+          userId: input.userId,
+          ...(uploadCursor ? { id: { gt: uploadCursor } } : {}),
+        },
         orderBy: { id: "asc" },
         take: ACCOUNT_EXPORT_PAGE_SIZE,
-        ...(uploadCursor ? { cursor: { id: uploadCursor }, skip: 1 } : {}),
         select: {
           id: true,
           canvasId: true,
