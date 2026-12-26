@@ -3,6 +3,9 @@
  * Populates the database with sample data for development and testing
  */
 
+// First: `pnpm db:seed` runs this file without the Prisma CLI, whose config
+// would have loaded `.env`, and DATABASE_URL is read below.
+import "../src/lib/load-env-file";
 import { PrismaClient } from "../src/generated/prisma/client";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { hashPassword } from "../src/lib/auth/password";
