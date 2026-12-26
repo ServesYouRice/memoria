@@ -5,7 +5,10 @@ import { createServer, type AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { assertSeedAllowed } from "../../prisma/seed-guard";
+import {
+  assertSeedAllowed,
+  shouldCleanBeforeSeed,
+} from "../../prisma/seed-guard";
 
 describe("seed guard", () => {
   it("refuses to seed when NODE_ENV is production", () => {
@@ -39,6 +42,26 @@ describe("seed guard", () => {
     );
     expect(result.stdout).not.toContain("Creating test users");
   }, 60_000);
+});
+
+describe("seed cleanup", () => {
+  const at = (host: string, query = "") =>
+    `postgresql://dev:dev@${host}/dev${query}`;
+
+  it.each([
+    ["development", at("localhost:5432"), true],
+    ["development", at("127.0.0.1:5432"), true],
+    ["development", at("[::1]:5432"), true],
+    ["development", at("db.example.com"), false],
+    ["development", at("localhost.example.com"), false],
+    ["development", at("localhost", "?host=db.example.com"), false],
+    ["development", "not an address", false],
+    ["development", undefined, false],
+    ["test", at("localhost"), false],
+    [undefined, at("localhost"), false],
+  ])("NODE_ENV %s on %s: %s", (NODE_ENV, DATABASE_URL, expected) => {
+    expect(shouldCleanBeforeSeed({ NODE_ENV, DATABASE_URL })).toBe(expected);
+  });
 });
 
 describe("seed environment", () => {

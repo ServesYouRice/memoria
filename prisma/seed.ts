@@ -10,7 +10,7 @@ import { PrismaClient } from "../src/generated/prisma/client";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { hashPassword } from "../src/lib/auth/password";
 import { createCredentialAccount } from "../src/lib/auth/credentials";
-import { assertSeedAllowed } from "./seed-guard";
+import { assertSeedAllowed, shouldCleanBeforeSeed } from "./seed-guard";
 
 const prisma = new PrismaClient({
   adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL }),
@@ -190,8 +190,8 @@ async function main() {
 
   console.log("Starting database seed...");
 
-  // Clean up existing data in development
-  if (process.env.NODE_ENV === "development") {
+  // Clean up existing data in a development database on this computer
+  if (shouldCleanBeforeSeed(process.env)) {
     console.log("Cleaning up existing data...");
     await prisma.canvasItem.deleteMany();
     await prisma.canvas.deleteMany();
