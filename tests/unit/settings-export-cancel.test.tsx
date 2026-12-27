@@ -8,6 +8,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -76,17 +77,31 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function routeFetch(deleteResult: () => Promise<unknown>) {
+const LIST = "/api/v1/users/account/exports";
+
+function entry(overrides: Record<string, unknown> = {}) {
+  return {
+    id: "exp-1",
+    status: "RUNNING",
+    byteSize: null,
+    lastError: null,
+    cancelRequestedAt: null,
+    expiresAt: new Date(Date.now() + 86_400_000).toISOString(),
+    createdAt: new Date().toISOString(),
+    downloadReady: false,
+    ...overrides,
+  };
+}
+
+function routeFetch(
+  deleteResult: () => Promise<unknown>,
+  list: () => unknown[] = () => [],
+) {
   fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
-    if (url === "/api/v1/users/account/exports" && init?.method === "POST") {
-      return respond(true, { id: "exp-1" });
-    }
-    if (url === "/api/v1/users/account/exports/exp-1") {
-      if (init?.method === "DELETE") return deleteResult();
-      if (init?.signal?.aborted) {
-        throw new DOMException("aborted", "AbortError");
-      }
-      return respond(true, { status: "RUNNING" });
+    if (url === LIST && init?.method === "POST") return respond(true, entry());
+    if (url === LIST) return respond(true, { exports: list() });
+    if (url === `${LIST}/exp-1` && init?.method === "DELETE") {
+      return deleteResult();
     }
     return respond(false, {});
   });
@@ -143,5 +158,114 @@ describe("account export cancellation", () => {
     );
     expect(mocks.toastInfo).toHaveBeenCalledTimes(1);
     expect(mocks.toastError).not.toHaveBeenCalled();
+  });
+});
+
+describe("recent account exports", () => {
+  const renderData = async () => {
+    render(
+      <SettingsContent
+        user={{ id: "u1", name: "Ada", email: "a@x.io" }}
+        section="data"
+      />,
+    );
+    return screen.findByRole("list", { name: "Recent account exports" });
+  };
+
+  it("offers a finished export again after a reload", async () => {
+    routeFetch(
+      async () => respond(false, {}),
+      () => [
+        entry({
+          status: "COMPLETED",
+          byteSize: String(3 * 1024 * 1024),
+          downloadReady: true,
+        }),
+        entry({ id: "exp-0", status: "EXPIRED" }),
+        entry({ id: "exp-c", status: "CANCELLED", cancelRequestedAt: "x" }),
+        entry({ id: "exp-f", status: "FAILED", lastError: "Too large" }),
+      ],
+    );
+    const list = await renderData();
+    const links = within(list).getAllByRole("link");
+    expect(links.map((link) => link.getAttribute("href"))).toEqual([
+      `${LIST}/exp-1/download`,
+    ]);
+    expect(list.textContent).toContain("Ready: 3.0 MB, available until");
+    expect(list.textContent).toContain("Expired, the file is removed");
+    expect(list.textContent).toContain("Could not be prepared: Too large");
+    expect(within(list).getAllByRole("listitem")).toHaveLength(3);
+    // A finished export blocks nothing, and coming back downloads nothing.
+    expect(
+      screen
+        .getByRole("button", { name: "Download account data" })
+        .hasAttribute("disabled"),
+    ).toBe(false);
+    expect(mocks.toastSuccess).not.toHaveBeenCalled();
+  });
+
+  it("follows an export that was already running, and can cancel it", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      let status = "RUNNING";
+      routeFetch(
+        async () => respond(true, {}),
+        () => [entry({ status, downloadReady: status === "COMPLETED" })],
+      );
+      const list = await renderData();
+      expect(
+        within(list).getByRole("button", { name: "Cancel export" }),
+      ).toBeTruthy();
+      status = "COMPLETED";
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(2_100);
+      });
+      expect(within(list).getByRole("link")).toBeTruthy();
+      const calls = fetchMock.mock.calls.length;
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(10_000);
+      });
+      expect(fetchMock.mock.calls.length).toBe(calls);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("downloads the export asked for on this page once it is ready", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const clicked = vi
+      .spyOn(HTMLAnchorElement.prototype, "click")
+      .mockImplementation(() => {});
+    try {
+      let asked = false;
+      routeFetch(
+        async () => respond(true, {}),
+        () =>
+          asked ? [entry({ status: "COMPLETED", downloadReady: true })] : [],
+      );
+      await startExport();
+      asked = true;
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(2_100);
+      });
+      expect(clicked).toHaveBeenCalledTimes(1);
+      expect(mocks.toastSuccess).toHaveBeenCalledTimes(1);
+    } finally {
+      clicked.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
+  it("says so when the list cannot be read", async () => {
+    fetchMock.mockImplementation(async () => respond(false, {}));
+    render(
+      <SettingsContent
+        user={{ id: "u1", name: "Ada", email: "a@x.io" }}
+        section="data"
+      />,
+    );
+    expect(
+      await screen.findByText("Could not load your recent exports."),
+    ).toBeTruthy();
   });
 });

@@ -1,9 +1,10 @@
 /**
  * IMP-093: the browser button lists the canvases it can save to. The route
- * needs an API key, is rate-limited, and returns names and ids only.
+ * needs an API key, is rate-limited, and returns names, ids and two marks only.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
+import type * as InboxDestination from "@/lib/services/inbox-destination";
 
 const mocks = vi.hoisted(() => ({
   authenticateApiKey: vi.fn(),
@@ -17,7 +18,8 @@ vi.mock("@/lib/api/api-key-auth", () => ({
   getApiKeyRateLimitHeaders: () => ({ "X-RateLimit-Limit": "60" }),
 }));
 // The recorded Inbox (IMP-162); the resolver has its own tests.
-vi.mock("@/lib/services/inbox-destination", () => ({
+vi.mock("@/lib/services/inbox-destination", async (importOriginal) => ({
+  ...(await importOriginal<typeof InboxDestination>()),
   findInbox: async () => ({ id: "c1", name: "Inbox", audience: "private" }),
 }));
 vi.mock("@/lib/db", () => ({
@@ -31,6 +33,12 @@ function request() {
     headers: { "x-api-key": "mk_test_key_value_123456789" },
   });
 }
+
+const seenBy = (shares: number) => ({
+  isPublic: false,
+  shareToken: null,
+  _count: { shares, embeds: 0, shareInvitations: 0 },
+});
 
 beforeEach(() => {
   vi.resetAllMocks();
@@ -48,23 +56,23 @@ beforeEach(() => {
 });
 
 describe("GET /api/v1/extensions/canvases", () => {
-  it("lists the owner's canvases, Inbox first, names and ids only", async () => {
+  it("lists the owner's canvases, Inbox first, and marks the Inbox and shared ones", async () => {
     mocks.findMany.mockResolvedValue([
-      { id: "c2", name: "Trips", secret: "no" },
-      { id: "c1", name: "Inbox" },
+      { id: "c2", name: "Trips", secret: "no", ...seenBy(1) },
+      { id: "c1", name: "Inbox", ...seenBy(0) },
     ]);
     const response = await GET(request(), { params: Promise.resolve({}) });
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({
       canvases: [
-        { id: "c1", name: "Inbox" },
-        { id: "c2", name: "Trips" },
+        { id: "c1", name: "Inbox", inbox: true, shared: false },
+        { id: "c2", name: "Trips", inbox: false, shared: true },
       ],
     });
     expect(mocks.findMany).toHaveBeenCalledWith(
       expect.objectContaining({
         where: { userId: "user-1", deletedAt: null },
-        select: { id: true, name: true },
+        select: expect.objectContaining({ id: true, name: true }),
       }),
     );
     expect(response.headers.get("cache-control")).toContain("no-store");

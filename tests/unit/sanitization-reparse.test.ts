@@ -1,10 +1,6 @@
 import { load } from "cheerio";
 import { describe, expect, it } from "vitest";
-import {
-  sanitizeComment,
-  sanitizeMarkdown,
-  sanitizeNoteHtml,
-} from "@/lib/sanitization";
+import { sanitizeMarkdown, sanitizeNoteHtml } from "@/lib/sanitization";
 
 const PAYLOADS = [
   "hi <textarea><img src=x onerror=alert(1)></textarea>",
@@ -17,7 +13,7 @@ const PAYLOADS = [
   "<span>&lt;a href=javascript:alert(1)&gt;x&lt;/a&gt;</span>",
 ];
 
-const SANITIZERS = { sanitizeNoteHtml, sanitizeComment, sanitizeMarkdown };
+const SANITIZERS = { sanitizeNoteHtml, sanitizeMarkdown };
 
 function parsedTags(html: string) {
   const $ = load(`<div id="out">${html}</div>`, null, false);
@@ -60,7 +56,7 @@ describe("sanitizeAllowedHtml never re-parses decoded text as markup", () => {
 
   it("still drops script and style with their content", () => {
     expect(
-      sanitizeComment("a<script>alert(1)</script><style>p{}</style>b"),
+      sanitizeNoteHtml("a<script>alert(1)</script><style>p{}</style>b"),
     ).toBe("ab");
   });
 });

@@ -485,32 +485,38 @@ export async function exchangeAuthorizationCode(input: {
     throw new OAuthError("invalid_grant", "The code is invalid or used.");
   }
 
-  // Burn the code before checking it, outside any transaction, so a failed
-  // attempt (wrong verifier, client or redirect) also uses it up for good.
-  const claimed = await prisma.oAuthAuthorizationCode.updateMany({
-    where: { id: record.id, consumedAt: null },
-    data: { consumedAt: now },
+  const refusal =
+    record.clientId !== input.clientId ||
+    record.redirectUri !== input.redirectUri ||
+    !verifyPkceS256(input.codeVerifier, record.codeChallenge)
+      ? "The code does not match."
+      : record.agentProfile.status !== AgentProfileStatus.ACTIVE
+        ? "Access was turned off."
+        : null;
+
+  // The code is used up and its tokens are stored in one transaction: a second
+  // use at the same moment waits for both, so its revocation below finds every
+  // token there is. A failed attempt (wrong verifier, client or redirect)
+  // commits too, so it also uses the code up for good.
+  const outcome = await prisma.$transaction(async (tx) => {
+    const claimed = await tx.oAuthAuthorizationCode.updateMany({
+      where: { id: record.id, consumedAt: null },
+      data: { consumedAt: now },
+    });
+    if (claimed.count !== 1) return "used" as const;
+    return refusal === null ? issueTokens(tx, record) : ("refused" as const);
   });
-  if (claimed.count !== 1) {
+
+  if (outcome === "used") {
     if (record.clientId === input.clientId) {
       await revokeTokenFamily(record, "oauth.authorization_code_reuse");
     }
     throw new OAuthError("invalid_grant", "The code is invalid or used.");
   }
-
-  if (
-    record.clientId !== input.clientId ||
-    record.redirectUri !== input.redirectUri ||
-    !verifyPkceS256(input.codeVerifier, record.codeChallenge)
-  ) {
-    throw new OAuthError("invalid_grant", "The code does not match.");
+  if (outcome === "refused") {
+    throw new OAuthError("invalid_grant", refusal!);
   }
-
-  if (record.agentProfile.status !== AgentProfileStatus.ACTIVE) {
-    throw new OAuthError("invalid_grant", "Access was turned off.");
-  }
-
-  return issueTokens(prisma, record);
+  return outcome;
 }
 
 /**

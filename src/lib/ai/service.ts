@@ -1,7 +1,7 @@
 import { ServiceUnavailableError } from "@/lib/errors";
 import { createLogger } from "@/lib/logger";
 import { getProviderSlot } from "@/lib/agents/providers";
-import { AiProviderError } from "./errors";
+import { AiAnswerLimitError, AiProviderError } from "./errors";
 import {
   assertSafeAiBaseUrl,
   markAiCredentialRejected,
@@ -55,33 +55,7 @@ export async function generateText(options: GenerateOptions): Promise<string> {
       signal: options.signal,
     });
   } catch (error) {
-    if (error instanceof ServiceUnavailableError) throw error;
-    const upstream = error instanceof AiUpstreamError ? error : null;
-    logger.warn(
-      {
-        provider: resolved.provider,
-        source: resolved.source,
-        adapter: resolved.adapter.id,
-        errorName: (error as Error)?.name,
-        status: upstream?.status,
-        providerRequestId: upstream?.providerRequestId,
-      },
-      "AI provider request failed",
-    );
-    if (
-      upstream?.authFailed &&
-      resolved.credentialId &&
-      resolved.secretFingerprint
-    ) {
-      await markAiCredentialRejected(
-        resolved.credentialId,
-        resolved.secretFingerprint,
-      );
-      throw new AiProviderError(
-        "The AI provider rejected the saved key. Update it in Settings.",
-      );
-    }
-    throw new AiProviderError();
+    return providerFailure(resolved, error);
   }
 }
 
@@ -126,6 +100,7 @@ async function providerFailure(
       "The AI provider rejected the saved key. Update it in Settings.",
     );
   }
+  if (upstream?.hint === "answer-limit") throw new AiAnswerLimitError();
   throw new AiProviderError();
 }
 

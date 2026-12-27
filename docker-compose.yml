@@ -36,6 +36,14 @@ services:
       TRUSTED_PROXY_CIDRS: ${TRUSTED_PROXY_CIDRS:-}
       COLLABORATION_PROXY_SECRET: ${COLLABORATION_PROXY_SECRET:-}
       AUTH_RATE_LIMIT_MAX_REQUESTS: ${AUTH_RATE_LIMIT_MAX_REQUESTS:-5}
+      # Per group; empty falls back to the line above.
+      AUTH_SIGN_IN_RATE_LIMIT_MAX_REQUESTS: ${AUTH_SIGN_IN_RATE_LIMIT_MAX_REQUESTS:-}
+      AUTH_TWO_FACTOR_RATE_LIMIT_MAX_REQUESTS: ${AUTH_TWO_FACTOR_RATE_LIMIT_MAX_REQUESTS:-}
+      AUTH_PASSKEY_RATE_LIMIT_MAX_REQUESTS: ${AUTH_PASSKEY_RATE_LIMIT_MAX_REQUESTS:-}
+      AUTH_REGISTRATION_RATE_LIMIT_MAX_REQUESTS: ${AUTH_REGISTRATION_RATE_LIMIT_MAX_REQUESTS:-}
+      AUTH_PASSWORD_RESET_RATE_LIMIT_MAX_REQUESTS: ${AUTH_PASSWORD_RESET_RATE_LIMIT_MAX_REQUESTS:-}
+      AUTH_EMAIL_VERIFICATION_RATE_LIMIT_MAX_REQUESTS: ${AUTH_EMAIL_VERIFICATION_RATE_LIMIT_MAX_REQUESTS:-}
+      AUTH_ACCOUNT_RATE_LIMIT_MAX_REQUESTS: ${AUTH_ACCOUNT_RATE_LIMIT_MAX_REQUESTS:-}
       API_RATE_LIMIT_MAX_REQUESTS: ${API_RATE_LIMIT_MAX_REQUESTS:-100}
       UPLOAD_RATE_LIMIT_MAX_REQUESTS: ${UPLOAD_RATE_LIMIT_MAX_REQUESTS:-10}
       EMAIL_PROVIDER: ${EMAIL_PROVIDER:?EMAIL_PROVIDER must be sendgrid, resend, or smtp}
@@ -149,7 +157,15 @@ services:
       SCHEDULER_BASE_URL: http://app:3000
       BOOKMARK_REFRESH_INTERVAL_MS: ${BOOKMARK_REFRESH_INTERVAL_MS:-900000}
       VERSION_HISTORY_INTERVAL_MS: ${VERSION_HISTORY_INTERVAL_MS:-300000}
+    healthcheck:
+      test: ['CMD', 'sh', 'scripts/check-heartbeat.sh']
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
     read_only: true
+    tmpfs:
+      - /tmp
 
   outbox-worker:
     image: ${MEMORIA_IMAGE:-memoria:local}
@@ -202,7 +218,16 @@ services:
       OUTBOX_CONCURRENCY: ${OUTBOX_CONCURRENCY:-4}
       PAGE_CAPTURE: ${PAGE_CAPTURE:-false}
       OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+    healthcheck:
+      test: ['CMD', 'sh', 'scripts/check-heartbeat.sh']
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
     read_only: true
+    # The heartbeat, and the files of an account export while it is built.
+    tmpfs:
+      - /tmp
 
   # Optional (IMP-110): keeps a picture and a PDF of each saved link. Off and
   # not started unless COMPOSE_PROFILES includes `capture` and PAGE_CAPTURE is
@@ -225,7 +250,8 @@ services:
       # The browser's own sandbox needs privileges the container does not
       # have; the container's limits below stand in for it.
       CAPTURE_BROWSER_NO_SANDBOX: 'true'
-    tmpfs:
+    # Replaces the worker's own /tmp; a second entry for it would not start.
+    tmpfs: !override
       - /tmp:size=512m
     shm_size: 512m
     mem_limit: ${CAPTURE_MEMORY_LIMIT:-1g}

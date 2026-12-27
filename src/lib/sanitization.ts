@@ -255,17 +255,6 @@ export function sanitizeNoteHtml(content: string): string {
 }
 
 /**
- * Sanitize comment content
- * Allows basic formatting but removes dangerous HTML
- */
-export function sanitizeComment(content: string): string {
-  return sanitizeAllowedHtml(content, {
-    allowedTags: ["p", "br", "strong", "em", "code", "pre", "ul", "ol", "li"],
-    allowedAttrs: [],
-  });
-}
-
-/**
  * Sanitize note content (JSON)
  * Validates and sanitizes note content structure
  */

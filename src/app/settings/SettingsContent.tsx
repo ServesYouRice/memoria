@@ -58,6 +58,7 @@ import { useThemeMode } from "@/lib/theme-context";
 import { AgentControlCenter } from "@/features/agents/components/AgentControlCenter";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { toImageProxyUrl } from "@/lib/images/proxy-url";
+import { AccountExportSettings } from "./AccountExportSettings";
 import { NotificationPreferences } from "./NotificationPreferences";
 import { AiProviderSettings } from "./AiProviderSettings";
 import { LinkEnrichmentSettings } from "./LinkEnrichmentSettings";
@@ -881,97 +882,7 @@ function DataGroup() {
   const [deleteConfirmText, setDeleteConfirmText] = useState("");
   const [deletePassword, setDeletePassword] = useState("");
   const [deleting, setDeleting] = useState(false);
-  const [exporting, setExporting] = useState(false);
-  const [activeExportId, setActiveExportId] = useState<string | null>(null);
-  const [cancellingExport, setCancellingExport] = useState(false);
-  const exportControllerRef = useRef<AbortController | null>(null);
   const deleteBlocked = deleteConfirmText !== "DELETE" || !deletePassword;
-
-  const handleExportAccount = async () => {
-    const controller = new AbortController();
-    exportControllerRef.current?.abort();
-    exportControllerRef.current = controller;
-    try {
-      setExporting(true);
-      const response = await fetch("/api/v1/users/account/exports", {
-        method: "POST",
-        signal: controller.signal,
-      });
-      if (!response.ok) throw new Error("Failed to queue account export");
-      const created = (await response.json()) as { id: string };
-      setActiveExportId(created.id);
-
-      let completed = false;
-      for (let attempt = 0; attempt < 600; attempt += 1) {
-        await new Promise((resolve) => window.setTimeout(resolve, 1_000));
-        const statusResponse = await fetch(
-          `/api/v1/users/account/exports/${created.id}`,
-          { signal: controller.signal },
-        );
-        if (!statusResponse.ok) throw new Error("Failed to read export status");
-        const status = (await statusResponse.json()) as {
-          status: string;
-          lastError?: string | null;
-        };
-        if (status.status === "COMPLETED") {
-          completed = true;
-          break;
-        }
-        if (status.status === "FAILED") {
-          throw new Error(status.lastError || "Account export failed");
-        }
-        if (status.status === "CANCELLED" || status.status === "EXPIRED") {
-          throw new DOMException("Account export cancelled", "AbortError");
-        }
-      }
-      if (!completed) throw new Error("Account export timed out");
-
-      const anchor = document.createElement("a");
-      anchor.href = `/api/v1/users/account/exports/${created.id}/download`;
-      anchor.download = `memoria-account-${new Date().toISOString().slice(0, 10)}.jsonl.gz`;
-      document.body.appendChild(anchor);
-      anchor.click();
-      anchor.remove();
-      toast.success("Account export downloaded");
-    } catch (error) {
-      if ((error as Error).name !== "AbortError") {
-        toast.error(
-          error instanceof Error
-            ? error.message
-            : "Failed to export account data",
-        );
-      }
-    } finally {
-      if (exportControllerRef.current === controller) {
-        exportControllerRef.current = null;
-      }
-      setActiveExportId(null);
-      setExporting(false);
-    }
-  };
-
-  const handleCancelExport = async () => {
-    if (!activeExportId || cancellingExport) return;
-    const exportId = activeExportId;
-    setCancellingExport(true);
-    try {
-      const response = await fetch(
-        `/api/v1/users/account/exports/${exportId}`,
-        {
-          method: "DELETE",
-        },
-      );
-      if (!response.ok) throw new Error("Failed to cancel account export");
-      // Stop polling only once the server confirms; the poll loop treats the
-      // abort as a quiet AbortError, so this is the one cancelled toast.
-      exportControllerRef.current?.abort();
-      toast.info("Account export cancelled");
-    } catch {
-      toast.error("Could not cancel the account export. Try again.");
-    } finally {
-      setCancellingExport(false);
-    }
-  };
 
   // Account deletion
   const handleDeleteAccount = async () => {
@@ -1017,31 +928,7 @@ function DataGroup() {
         icon={<DownloadIcon color="primary" />}
         title="Download your data"
       >
-        <Typography variant="body2" sx={{ color: "text.secondary", mb: 2 }}>
-          Download one file with everything you have stored: your profile,
-          workspaces, canvases, items, sharing settings, comments, activity,
-          preferences and uploaded files. A large download is prepared in the
-          background, and the file is removed after 24 hours.
-        </Typography>
-        <Stack direction="row" spacing={1}>
-          <Button
-            variant="outlined"
-            startIcon={<DownloadIcon />}
-            onClick={handleExportAccount}
-            disabled={exporting}
-          >
-            {exporting ? "Building secure archive…" : "Download account data"}
-          </Button>
-          {exporting && activeExportId && (
-            <Button
-              color="error"
-              onClick={handleCancelExport}
-              disabled={cancellingExport}
-            >
-              Cancel export
-            </Button>
-          )}
-        </Stack>
+        <AccountExportSettings />
       </SettingsSection>
 
       <SettingsSection icon={<DeleteIcon />} title="Delete account" danger>

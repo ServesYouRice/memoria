@@ -29,6 +29,7 @@ vi.mock("@/lib/services/link-enrichment", () => ({
 // The recorded private Inbox (IMP-162); the resolver has its own tests.
 vi.mock("@/lib/services/inbox-destination", () => ({
   privateInboxForCapture: async () => ({ id: "inbox-1", name: "Inbox" }),
+  assertLockedInboxPrivate: async () => undefined,
 }));
 vi.mock("@/lib/db", () => {
   const tx = {

@@ -23,6 +23,14 @@ import {
   Typography,
   Alert,
   alpha,
+  Badge,
+  Collapse,
+  ListItemIcon,
+  ListItemText,
+  Menu,
+  MenuItem,
+  useMediaQuery,
+  useTheme,
 } from "@mui/material";
 import {
   Add as AddIcon,
@@ -34,6 +42,8 @@ import {
   FolderOutlined as WorkspaceIcon,
   GridView as GridViewIcon,
   History as ActivityIcon,
+  MoreVert as MoreIcon,
+  Tune as OptionsIcon,
   UploadFile,
   ViewList as ViewListIcon,
 } from "@mui/icons-material";
@@ -179,6 +189,11 @@ export function DashboardContent({ userName }: { userName?: string | null }) {
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
   const [importDialogOpen, setImportDialogOpen] = useState(false);
+  // Phones: secondary actions fold into a menu, and sorting, layout and
+  // workspaces into a panel, so that a recent canvas is on the first screen.
+  const phone = useMediaQuery(useTheme().breakpoints.down("sm"));
+  const [actionsAnchor, setActionsAnchor] = useState<HTMLElement | null>(null);
+  const [optionsOpen, setOptionsOpen] = useState(false);
 
   // `/templates` lands here with `?new=1`: open "New canvas" once, then
   // drop the parameter so a refresh does not reopen it (IMP-126).
@@ -489,7 +504,7 @@ export function DashboardContent({ userName }: { userName?: string | null }) {
       index={index}
       variant={viewMode}
       isPublic={Boolean(canvas.isPublic)}
-      isShared={Boolean(canvas.shares && canvas.shares.length > 0)}
+      access={canvas.access}
       selected={selectedCanvasIds.has(canvas.id)}
       meta={`Updated ${formatDistanceToNow(new Date(canvas.updatedAt), { addSuffix: true })}`}
       href={selectionMode ? undefined : `/canvas/${canvas.id}`}
@@ -535,9 +550,202 @@ export function DashboardContent({ userName }: { userName?: string | null }) {
     />
   );
 
+  const runAction = (action: () => void) => () => {
+    setActionsAnchor(null);
+    action();
+  };
+  const somethingOld = !workspaceId && !selectionMode && <SomethingOldCard />;
+  const phoneActions = selectionMode ? (
+    <Button
+      variant="outlined"
+      startIcon={<CloseIcon />}
+      onClick={toggleSelectionMode}
+      sx={{ minHeight: TOUCH_TARGET }}
+    >
+      Cancel
+    </Button>
+  ) : (
+    <>
+      <Button
+        variant="contained"
+        startIcon={<AddIcon />}
+        aria-label="New canvas"
+        onClick={() => setCreateDialogOpen(true)}
+        sx={{ minHeight: TOUCH_TARGET }}
+      >
+        New
+      </Button>
+      <IconButton
+        aria-label="More dashboard actions"
+        aria-haspopup="menu"
+        aria-expanded={Boolean(actionsAnchor)}
+        onClick={(event) => setActionsAnchor(event.currentTarget)}
+        sx={{ width: TOUCH_TARGET, height: TOUCH_TARGET }}
+      >
+        <MoreIcon />
+      </IconButton>
+      <Menu
+        anchorEl={actionsAnchor}
+        open={Boolean(actionsAnchor)}
+        onClose={() => setActionsAnchor(null)}
+      >
+        {hasCanvases && (
+          <MenuItem onClick={runAction(toggleSelectionMode)}>
+            <ListItemIcon>
+              <CheckBoxOutlineBlank fontSize="small" />
+            </ListItemIcon>
+            <ListItemText>Select canvases</ListItemText>
+          </MenuItem>
+        )}
+        <MenuItem onClick={runAction(() => setImportDialogOpen(true))}>
+          <ListItemIcon>
+            <UploadFile fontSize="small" />
+          </ListItemIcon>
+          <ListItemText>Import</ListItemText>
+        </MenuItem>
+      </Menu>
+    </>
+  );
+
+  const nameFilter = (
+    <TextField
+      size="small"
+      label="Filter by name"
+      value={filterText}
+      onChange={(e) => setFilterText(e.target.value)}
+      slotProps={{
+        htmlInput: { maxLength: 100 },
+        input: {
+          endAdornment: filterText ? (
+            <InputAdornment position="end">
+              <IconButton
+                size="small"
+                edge="end"
+                aria-label="Clear name filter"
+                onClick={clearFilter}
+              >
+                <CloseIcon fontSize="small" />
+              </IconButton>
+            </InputAdornment>
+          ) : undefined,
+        },
+      }}
+      sx={{ width: { sm: 260 }, flex: { xs: 1, sm: "none" } }}
+    />
+  );
+  const listOptions = (
+    <>
+      <TextField
+        select
+        size="small"
+        label="Sort by"
+        value={sort}
+        onChange={(e) => changeSort(e.target.value as CanvasListSort)}
+        slotProps={{ select: { native: true } }}
+        sx={{ width: { xs: "100%", sm: 200 } }}
+      >
+        {Object.entries(SORT_LABELS).map(([value, label]) => (
+          <option key={value} value={value}>
+            {label}
+          </option>
+        ))}
+      </TextField>
+      <Box
+        sx={{
+          display: "flex",
+          alignItems: "center",
+          gap: 1,
+          ml: { xs: 0, sm: "auto" },
+        }}
+      >
+        <ToggleButtonGroup
+          size="small"
+          exclusive
+          value={viewMode}
+          aria-label="Canvas view"
+          onChange={(_, next: DashboardViewMode | null) => {
+            if (next) changeViewMode(next);
+          }}
+        >
+          <ToggleButton
+            value="grid"
+            aria-label="Grid view"
+            sx={{
+              "@media (pointer: coarse)": {
+                minWidth: TOUCH_TARGET,
+                minHeight: TOUCH_TARGET,
+              },
+            }}
+          >
+            <Tooltip title="Grid view">
+              <GridViewIcon fontSize="small" />
+            </Tooltip>
+          </ToggleButton>
+          <ToggleButton
+            value="list"
+            aria-label="Compact list view"
+            sx={{
+              "@media (pointer: coarse)": {
+                minWidth: TOUCH_TARGET,
+                minHeight: TOUCH_TARGET,
+              },
+            }}
+          >
+            <Tooltip title="Compact list">
+              <ViewListIcon fontSize="small" />
+            </Tooltip>
+          </ToggleButton>
+        </ToggleButtonGroup>
+        {showActivity && (
+          <Tooltip
+            title={
+              activityCollapsed
+                ? "Show activity sidebar"
+                : "Hide activity sidebar"
+            }
+          >
+            <Button
+              size="small"
+              variant={activityCollapsed ? "outlined" : "text"}
+              startIcon={<ActivityIcon fontSize="small" />}
+              onClick={toggleActivityCollapsed}
+              aria-pressed={!activityCollapsed}
+              aria-label={
+                activityCollapsed
+                  ? "Show activity sidebar"
+                  : "Hide activity sidebar"
+              }
+              sx={{
+                whiteSpace: "nowrap",
+                "@media (pointer: coarse)": {
+                  minHeight: TOUCH_TARGET,
+                },
+              }}
+            >
+              {activityCollapsed ? "Show activity" : "Hide activity"}
+            </Button>
+          </Tooltip>
+        )}
+      </Box>
+    </>
+  );
+  const workspacePills = canShowWorkspacePills && (
+    <WorkspaceFilterPills
+      workspaceId={workspaceId}
+      onSelect={(nextWorkspaceId) =>
+        router.push(
+          nextWorkspaceId
+            ? `/dashboard?workspace=${encodeURIComponent(nextWorkspaceId)}`
+            : "/dashboard",
+        )
+      }
+    />
+  );
+
   return (
     <>
       <PageHeader
+        compactOnPhones
         title={workspaceId ? workspaceName || "Workspace" : "My canvases"}
         subtitle={
           workspaceId ? (
@@ -549,47 +757,49 @@ export function DashboardContent({ userName }: { userName?: string | null }) {
               sx={{ mt: 0.5 }}
             />
           ) : (
-            `Welcome back${userName ? `, ${userName}` : ""} — ${
-              isLoading
-                ? "loading…"
-                : `${allCount} canvas${allCount === 1 ? "" : "es"}`
-            }`
+            `${
+              phone ? "" : `Welcome back${userName ? `, ${userName}` : ""} — `
+            }${isLoading ? "loading…" : canvasCount(allCount)}`
           )
         }
         actions={
-          <>
-            {hasCanvases && (
+          phone ? (
+            phoneActions
+          ) : (
+            <>
+              {hasCanvases && (
+                <Button
+                  variant="outlined"
+                  startIcon={
+                    selectionMode ? <CloseIcon /> : <CheckBoxOutlineBlank />
+                  }
+                  onClick={toggleSelectionMode}
+                >
+                  {selectionMode ? "Cancel" : "Select"}
+                </Button>
+              )}
               <Button
                 variant="outlined"
-                startIcon={
-                  selectionMode ? <CloseIcon /> : <CheckBoxOutlineBlank />
-                }
-                onClick={toggleSelectionMode}
+                startIcon={<UploadFile />}
+                onClick={() => setImportDialogOpen(true)}
               >
-                {selectionMode ? "Cancel" : "Select"}
+                Import
               </Button>
-            )}
-            <Button
-              variant="outlined"
-              startIcon={<UploadFile />}
-              onClick={() => setImportDialogOpen(true)}
-            >
-              Import
-            </Button>
-            <Button
-              variant="contained"
-              startIcon={<AddIcon />}
-              onClick={() => setCreateDialogOpen(true)}
-            >
-              New canvas
-            </Button>
-          </>
+              <Button
+                variant="contained"
+                startIcon={<AddIcon />}
+                onClick={() => setCreateDialogOpen(true)}
+              >
+                New canvas
+              </Button>
+            </>
+          )
         }
       />
 
       {!workspaceId && !selectionMode && <StarterRow />}
 
-      {!workspaceId && !selectionMode && <SomethingOldCard />}
+      {!phone && somethingOld}
 
       <Box
         sx={{
@@ -683,133 +893,54 @@ export function DashboardContent({ userName }: { userName?: string | null }) {
             </CardGrid>
           )}
 
-          {showListControls && (
+          {showListControls && !phone && (
             <Box
               sx={{
                 display: "flex",
-                flexDirection: { xs: "column", sm: "row" },
-                alignItems: { xs: "stretch", sm: "center" },
+                alignItems: "center",
                 flexWrap: "wrap",
                 gap: 1.5,
                 mb: 2,
               }}
             >
-              <TextField
-                size="small"
-                label="Filter by name"
-                value={filterText}
-                onChange={(e) => setFilterText(e.target.value)}
-                slotProps={{
-                  htmlInput: { maxLength: 100 },
-                  input: {
-                    endAdornment: filterText ? (
-                      <InputAdornment position="end">
-                        <IconButton
-                          size="small"
-                          edge="end"
-                          aria-label="Clear name filter"
-                          onClick={clearFilter}
-                        >
-                          <CloseIcon fontSize="small" />
-                        </IconButton>
-                      </InputAdornment>
-                    ) : undefined,
-                  },
-                }}
-                sx={{ width: { xs: "100%", sm: 260 } }}
-              />
-              <TextField
-                select
-                size="small"
-                label="Sort by"
-                value={sort}
-                onChange={(e) => changeSort(e.target.value as CanvasListSort)}
-                slotProps={{ select: { native: true } }}
-                sx={{ width: { xs: "100%", sm: 200 } }}
-              >
-                {Object.entries(SORT_LABELS).map(([value, label]) => (
-                  <option key={value} value={value}>
-                    {label}
-                  </option>
-                ))}
-              </TextField>
-              <Box
-                sx={{
-                  display: "flex",
-                  alignItems: "center",
-                  gap: 1,
-                  ml: { xs: 0, sm: "auto" },
-                }}
-              >
-                <ToggleButtonGroup
-                  size="small"
-                  exclusive
-                  value={viewMode}
-                  aria-label="Canvas view"
-                  onChange={(_, next: DashboardViewMode | null) => {
-                    if (next) changeViewMode(next);
+              {nameFilter}
+              {listOptions}
+            </Box>
+          )}
+
+          {showListControls && phone && (
+            <Box sx={{ mb: 2 }}>
+              <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
+                {nameFilter}
+                <IconButton
+                  aria-label="Sorting, layout and workspaces"
+                  aria-expanded={optionsOpen}
+                  aria-controls="dashboard-list-options"
+                  onClick={() => setOptionsOpen((open) => !open)}
+                  sx={{ width: TOUCH_TARGET, height: TOUCH_TARGET }}
+                >
+                  <Badge
+                    color="primary"
+                    variant="dot"
+                    invisible={sort === "updated" && !workspaceId}
+                  >
+                    <OptionsIcon />
+                  </Badge>
+                </IconButton>
+              </Box>
+              <Collapse in={optionsOpen} id="dashboard-list-options">
+                <Box
+                  sx={{
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: 1.5,
+                    pt: 1.5,
                   }}
                 >
-                  <ToggleButton
-                    value="grid"
-                    aria-label="Grid view"
-                    sx={{
-                      "@media (pointer: coarse)": {
-                        minWidth: TOUCH_TARGET,
-                        minHeight: TOUCH_TARGET,
-                      },
-                    }}
-                  >
-                    <Tooltip title="Grid view">
-                      <GridViewIcon fontSize="small" />
-                    </Tooltip>
-                  </ToggleButton>
-                  <ToggleButton
-                    value="list"
-                    aria-label="Compact list view"
-                    sx={{
-                      "@media (pointer: coarse)": {
-                        minWidth: TOUCH_TARGET,
-                        minHeight: TOUCH_TARGET,
-                      },
-                    }}
-                  >
-                    <Tooltip title="Compact list">
-                      <ViewListIcon fontSize="small" />
-                    </Tooltip>
-                  </ToggleButton>
-                </ToggleButtonGroup>
-                {showActivity && (
-                  <Tooltip
-                    title={
-                      activityCollapsed
-                        ? "Show activity sidebar"
-                        : "Hide activity sidebar"
-                    }
-                  >
-                    <Button
-                      size="small"
-                      variant={activityCollapsed ? "outlined" : "text"}
-                      startIcon={<ActivityIcon fontSize="small" />}
-                      onClick={toggleActivityCollapsed}
-                      aria-pressed={!activityCollapsed}
-                      aria-label={
-                        activityCollapsed
-                          ? "Show activity sidebar"
-                          : "Hide activity sidebar"
-                      }
-                      sx={{
-                        whiteSpace: "nowrap",
-                        "@media (pointer: coarse)": {
-                          minHeight: TOUCH_TARGET,
-                        },
-                      }}
-                    >
-                      {activityCollapsed ? "Show activity" : "Hide activity"}
-                    </Button>
-                  </Tooltip>
-                )}
-              </Box>
+                  {listOptions}
+                  {workspacePills}
+                </Box>
+              </Collapse>
             </Box>
           )}
 
@@ -828,18 +959,7 @@ export function DashboardContent({ userName }: { userName?: string | null }) {
             </Box>
           )}
 
-          {canShowWorkspacePills && (
-            <WorkspaceFilterPills
-              workspaceId={workspaceId}
-              onSelect={(nextWorkspaceId) =>
-                router.push(
-                  nextWorkspaceId
-                    ? `/dashboard?workspace=${encodeURIComponent(nextWorkspaceId)}`
-                    : "/dashboard",
-                )
-              }
-            />
-          )}
+          {!phone && workspacePills}
 
           {!isLoading && !hasCanvases && filtering && (
             <Box sx={{ py: 6, textAlign: "center" }}>
@@ -907,6 +1027,8 @@ export function DashboardContent({ userName }: { userName?: string | null }) {
               )}
             </>
           )}
+
+          {phone && somethingOld && <Box sx={{ mt: 3 }}>{somethingOld}</Box>}
         </Box>
 
         {/* Activity feed: stacked below the canvases on small screens,

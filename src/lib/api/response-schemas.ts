@@ -4,6 +4,7 @@
 // browser bundle, which fails the webpack build outright.
 import { ItemType } from "@/generated/prisma/enums";
 import { z } from "zod";
+import { canvasAccessSummarySchema } from "@/lib/sharing/access-summary";
 
 export const canvasItemResponseSchema = z
   .object({
@@ -70,6 +71,7 @@ export const canvasListResponseSchema = z
           thumbnailKey: z.string().nullable(),
           thumbnailRevision: z.string().regex(/^\d+$/),
           isPublic: z.boolean(),
+          access: canvasAccessSummarySchema,
           createdAt: z.union([z.date(), z.string()]),
           updatedAt: z.union([z.date(), z.string()]),
         })

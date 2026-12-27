@@ -19,6 +19,7 @@ const BUNDLES = [
   "capture-worker.mjs",
   "sync-server.mjs",
   "create-invite.mjs",
+  "recompute-upload-quota.mjs",
 ];
 
 let outDir: string;

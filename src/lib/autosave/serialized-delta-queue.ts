@@ -1,4 +1,4 @@
-import { isVersionConflict } from "@/lib/api/fetch-client";
+import { ApiError, isVersionConflict } from "@/lib/api/fetch-client";
 
 export type AutosaveStatus =
   "saving" | "saved" | "offline/retrying" | "conflict" | "failed";
@@ -14,6 +14,23 @@ const defaultSchedule = (run: () => void, delayMs: number) => {
   const timer = setTimeout(run, delayMs);
   return () => clearTimeout(timer);
 };
+
+/** Longest wait a server may ask for; its rate limits last 15 minutes. */
+const MAX_RETRY_AFTER_MS = 15 * 60 * 1_000;
+
+/** Answers a busy or restarting server (or the proxy before it) gives. */
+const PASSING_STATUSES = new Set([408, 429, 502, 503, 504]);
+
+/**
+ * No connection, or an answer that passes by itself. A plain 500 is not
+ * retried: the same save would most likely fail the same way for ever.
+ */
+function isPassingFailure(error: Error): boolean {
+  return (
+    error instanceof TypeError ||
+    (error instanceof ApiError && PASSING_STATUSES.has(error.status))
+  );
+}
 
 export class SerializedDeltaQueue<T extends object> {
   private pending: Partial<T> = {};
@@ -53,15 +70,15 @@ export class SerializedDeltaQueue<T extends object> {
 
   /**
    * An "offline/retrying" failure is retried with bounded exponential backoff
-   * through flush(), so it never runs beside another save. Conflicts and other
-   * failures wait for the user.
+   * through flush(), so it never runs beside another save, and not before the
+   * server's own Retry-After. Conflicts and other failures wait for the user.
    */
-  private scheduleRetry(): void {
+  private scheduleRetry(retryAfterSeconds = 0): void {
     if (this.disposed) return;
     this.clearRetry();
-    const delay = Math.min(
-      this.maxDelayMs,
-      this.baseDelayMs * 2 ** this.retryAttempt,
+    const delay = Math.max(
+      Math.min(this.maxDelayMs, this.baseDelayMs * 2 ** this.retryAttempt),
+      Math.min(MAX_RETRY_AFTER_MS, retryAfterSeconds * 1_000),
     );
     this.retryAttempt += 1;
     this.cancelRetry = this.schedule(() => {
@@ -119,11 +136,14 @@ export class SerializedDeltaQueue<T extends object> {
         if (!conflict) this.pending = { ...delta, ...this.pending };
         const status: AutosaveStatus = conflict
           ? "conflict"
-          : error instanceof TypeError
+          : isPassingFailure(error)
             ? "offline/retrying"
             : "failed";
         this.onStatus(status, error);
-        if (status === "offline/retrying") this.scheduleRetry();
+        if (status === "offline/retrying")
+          this.scheduleRetry(
+            error instanceof ApiError ? error.retryAfterSeconds : undefined,
+          );
         else this.retryAttempt = 0;
         throw error;
       }

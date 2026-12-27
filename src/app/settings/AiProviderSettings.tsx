@@ -99,14 +99,24 @@ export function AiProviderSettings() {
     [data, provider],
   );
   const providerChanged = !!data?.current && data.current.provider !== provider;
-  const keyRequired = !data?.current || providerChanged;
+  // The server refuses to send a saved key to another address; the
+  // provider's own address counts as none, as it does there.
+  const typedAddress = baseUrl.trim();
+  const addressChanged =
+    !!data?.current &&
+    !providerChanged &&
+    (typedAddress === option?.defaultBaseUrl ? "" : typedAddress) !==
+      (data.current.baseUrl ?? "");
+  const keyRequired = !data?.current || providerChanged || addressChanged;
   // IMP-086: what is still missing before the provider can be saved.
   const missing = !provider
     ? "Choose a provider first."
     : !model.trim()
       ? "Enter a model name first."
       : keyRequired && !apiKey.trim()
-        ? "Paste your API key first."
+        ? addressChanged
+          ? "Paste your API key again to use another server address."
+          : "Paste your API key first."
         : option?.requiresBaseUrl && !baseUrl.trim()
           ? "Enter the server address first."
           : null;
@@ -289,9 +299,11 @@ export function AiProviderSettings() {
             keyRequired ? "" : "Saved — leave empty to keep the current key"
           }
           helperText={
-            keyRequired
-              ? "Stored encrypted and never shown again."
-              : "Enter a new key only to replace it."
+            addressChanged
+              ? "The server address changed, so the key is needed again."
+              : keyRequired
+                ? "Stored encrypted and never shown again."
+                : "Enter a new key only to replace it."
           }
           fullWidth
         />

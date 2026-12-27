@@ -6,12 +6,14 @@
  *
  * IMP-045 — the session keeps a device copy for the signed-in user, so it
  * waits until it knows who that is (`useOfflineCacheOwner`). Without a
- * signed-in user (a guest, or a session that has ended) it keeps no copy.
+ * signed-in user it keeps no copy. A login that ends while the canvas is open
+ * leaves the session and its copy as they are, until the same person signs in
+ * again.
  *
  * @module features/canvas/hooks/use-canvas-document-session
  */
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import {
   CanvasDocumentSession,
   collaborationSyncUrl,
@@ -25,26 +27,26 @@ import { useOfflineCacheOwner } from "@/features/canvas/hooks/use-offline-cache-
 
 export function useCanvasDocumentSession(
   canvasId: string,
-  options: { enabled?: boolean; onRejectedChange?: () => void } = {},
+  options: { enabled?: boolean } = {},
 ): CanvasDocumentSession | null {
   const { enabled = true } = options;
   const owner = useOfflineCacheOwner();
   const [session, setSession] = useState<CanvasDocumentSession | null>(null);
-  const onRejectedChange = useRef(options.onRejectedChange);
-  useEffect(() => {
-    onRejectedChange.current = options.onRejectedChange;
-  });
 
-  const ownerId = owner?.userId ?? null;
+  // A login that ended keeps the canvas open as that person's, with the edits
+  // the server has not stored; only another person's sign-in replaces it.
+  const [lastUserId, setLastUserId] = useState<string | null>(null);
+  if (owner?.userId && owner.userId !== lastUserId) setLastUserId(owner.userId);
+  const ownerId = owner?.userId ?? lastUserId;
   const ownerKnown = owner !== undefined;
-  const ownerConfirmed = owner?.confirmed ?? false;
+  const ownerConfirmed = Boolean(owner?.confirmed && owner.userId);
+  const loginId = owner?.loginId;
 
   useEffect(() => {
     if (!enabled || !canvasId || !ownerKnown) return;
     const opened = new CanvasDocumentSession({
       canvasId,
       url: collaborationSyncUrl(window.location),
-      onRejectedChange: () => onRejectedChange.current?.(),
       cache: ownerId ? openCanvasDocumentCache(ownerId, canvasId) : null,
     });
     setSession(opened);
@@ -53,6 +55,11 @@ export function useCanvasDocumentSession(
       setSession((current) => (current === opened ? null : current));
     };
   }, [canvasId, enabled, ownerId, ownerKnown]);
+
+  useEffect(() => {
+    // Signed in again as the same person, for example in another tab.
+    if (loginId) session?.reconnect();
+  }, [loginId, session]);
 
   useEffect(() => {
     // Online and signed in: refresh this page's offline shell and keep the

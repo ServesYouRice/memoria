@@ -28,20 +28,23 @@ beforeAll(() => {
 
 afterAll(async () => {
   if (!redis) return;
-  // SCAN, not KEYS: the shared cluster's ACL refuses KEYS (-@dangerous).
-  // ioredis does not prefix MATCH patterns, so the pattern carries it.
+  // As the admin: the app's own login may not list keys.
+  const admin = new Redis(
+    process.env.SHARED_ADMISSION_REDIS_URL ?? process.env.REDIS_ACL_ADMIN_URL!,
+  );
   let cursor = "0";
   do {
-    const [next, stale] = await redis.scan(
+    const [next, stale] = await admin.scan(
       cursor,
       "MATCH",
       `memoria:collaboration:admission:${scope}:*`,
       "COUNT",
       500,
     );
-    for (const key of stale) await redis.del(key.slice("memoria:".length));
+    if (stale.length > 0) await admin.del(...stale);
     cursor = next;
   } while (cursor !== "0");
+  admin.disconnect();
   redis.disconnect();
 });
 

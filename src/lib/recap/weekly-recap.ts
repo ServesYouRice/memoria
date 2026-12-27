@@ -114,11 +114,15 @@ export function createWeeklyRecapSweepHandler(
     for (;;) {
       if (context?.signal.aborted) throw context.signal.reason;
       const users = await prisma.user.findMany({
-        where: { canvases: { some: { isTemplate: false, deletedAt: null } } },
+        // By key, not with a Prisma cursor: an account deleted between pages
+        // would end the sweep early and leave the others without a recap.
+        where: {
+          canvases: { some: { isTemplate: false, deletedAt: null } },
+          ...(cursor ? { id: { gt: cursor } } : {}),
+        },
         select: { id: true },
         orderBy: { id: "asc" },
         take: SWEEP_PAGE_SIZE,
-        ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
       });
       if (users.length === 0) return;
       await enqueueOutboxJobs(

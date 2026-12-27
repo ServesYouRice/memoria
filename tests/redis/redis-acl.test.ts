@@ -19,7 +19,6 @@ import { closeRedisConnection, getRedisClient } from "@/lib/cache/redis-client";
 import { redisChannel } from "@/lib/cache/redis-keys";
 import {
   getCachedUnfurl,
-  getUnfurlCacheStats,
   invalidateUnfurlCache,
   setCachedUnfurl,
 } from "@/lib/cache/unfurl-cache";
@@ -165,18 +164,12 @@ describe("Redis under the shared Valkey ACL (IMP-073)", () => {
     expect(await allKeys()).toEqual([]);
   });
 
-  it("reads, writes, scans and invalidates the caches", async () => {
+  it("reads, writes and invalidates the caches", async () => {
     const url = "https://example.com/article?b=2&a=1";
     await setCachedUnfurl(url, { title: "Article" });
     expect(await getCachedUnfurl(url)).toEqual({ title: "Article" });
-    // Stats SCAN with a prefixed MATCH (KEYS is refused) and read INFO.
-    const stats = await getUnfurlCacheStats();
-    expect(stats).not.toBeNull();
-    expect(stats!.totalKeys).toBe(1);
-    expect(stats!.memoryUsage).not.toBe("unknown");
     await invalidateUnfurlCache(url);
     expect(await getCachedUnfurl(url)).toBeNull();
-    expect((await getUnfurlCacheStats())!.totalKeys).toBe(0);
 
     const canvas = { id: "canvas-1", name: "Board", items: [] };
     await setCachedCanvas(canvas as unknown as CanvasData);
@@ -327,6 +320,10 @@ describe("Redis under the shared Valkey ACL (IMP-073)", () => {
         unprefixed.publish("collaboration:sync:documents", "{}"),
       ).rejects.toThrow(/NOPERM/);
       await expect(unprefixed.keys(`${PREFIX}*`)).rejects.toThrow(/NOPERM/);
+      await expect(unprefixed.scan("0", "MATCH", `${PREFIX}*`)).rejects.toThrow(
+        /NOPERM/,
+      );
+      await expect(unprefixed.randomkey()).rejects.toThrow(/NOPERM/);
       expect(
         await unprefixed.publish(redisChannel("collaboration:probe"), "{}"),
       ).toBe(0);

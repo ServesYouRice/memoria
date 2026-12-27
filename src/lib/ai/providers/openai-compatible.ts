@@ -1,6 +1,7 @@
 import { ModelProvider } from "@/generated/prisma/client";
 import {
   AiUpstreamError,
+  answerLimitError,
   joinUrl,
   postForm,
   postJson,
@@ -12,8 +13,50 @@ import {
 // OpenAI reasoning models reject `max_tokens` and non-default temperatures.
 const OPENAI_REASONING_MODEL = /^(o\d|gpt-5)/i;
 
+// OpenAI models that take the effort "none"; those before gpt-5.1 do not.
+const OPENAI_NO_THINKING_MODEL = /^gpt-(5\.\d|6-luna)/i;
+// "pro" takes only high effort, and the chat models do not reason.
+const OPENAI_FIXED_EFFORT_MODEL = /-(pro|chat|codex)\b/i;
+const GEMINI_NO_THINKING_MODEL = /^(models\/)?gemini-2\.5-flash/i;
+const GEMINI_THINKING_MODEL = /^(models\/)?gemini-(2\.5|[3-9]|helium)/i;
+
+/**
+ * Thinking counts toward the token limit, and built-in AI tasks ask for short
+ * answers (80 tokens for tags), so a model that thinks at its default effort
+ * can use up the limit before it answers. Ask for no thinking where the model
+ * allows that and for little where it does not. OpenRouter and self-hosted
+ * servers get nothing: what the model behind them accepts is unknown.
+ */
+function reasoningEffort(config: AiProviderConfig): "none" | "low" | undefined {
+  const { provider, model } = config;
+  if (provider === ModelProvider.OPENAI) {
+    if (OPENAI_FIXED_EFFORT_MODEL.test(model)) return undefined;
+    if (OPENAI_NO_THINKING_MODEL.test(model)) return "none";
+    if (OPENAI_REASONING_MODEL.test(model)) return "low";
+  }
+  if (provider === ModelProvider.GEMINI) {
+    if (GEMINI_NO_THINKING_MODEL.test(model)) return "none";
+    if (GEMINI_THINKING_MODEL.test(model)) return "low";
+  }
+  return undefined;
+}
+
+/** The answer's token limit, and the effort that leaves room for it. */
+function answerLimit(config: AiProviderConfig, maxTokens: number) {
+  const effort = reasoningEffort(config);
+  return {
+    ...(config.provider === ModelProvider.OPENAI
+      ? { max_completion_tokens: maxTokens }
+      : { max_tokens: maxTokens }),
+    ...(effort ? { reasoning_effort: effort } : {}),
+  };
+}
+
 interface ChatCompletionResponse {
-  choices?: Array<{ message?: { content?: string | null } }>;
+  choices?: Array<{
+    finish_reason?: string | null;
+    message?: { content?: string | null };
+  }>;
 }
 
 interface TranscriptionResponse {
@@ -49,7 +92,11 @@ function authHeaders(config: AiProviderConfig): Record<string, string> {
 }
 
 function messageContent(payload: ChatCompletionResponse): string {
-  const content = payload?.choices?.[0]?.message?.content;
+  const choice = payload?.choices?.[0];
+  const content = choice?.message?.content;
+  if (choice?.finish_reason === "length" && !content?.trim()) {
+    throw answerLimitError("openai-compatible");
+  }
   if (typeof content !== "string") {
     throw new AiUpstreamError(
       "openai-compatible",
@@ -86,9 +133,8 @@ export const openAiCompatibleAdapter: AiProviderAdapter = {
         })),
         { role: "user", content: request.prompt },
       ],
+      ...answerLimit(config, request.maxTokens),
     };
-    if (isOpenAi) body.max_completion_tokens = request.maxTokens;
-    else body.max_tokens = request.maxTokens;
     if (!reasoning && request.temperature !== undefined) {
       body.temperature = request.temperature;
     }
@@ -103,15 +149,7 @@ export const openAiCompatibleAdapter: AiProviderAdapter = {
       request.signal,
       config.pinnedIp,
     )) as ChatCompletionResponse;
-    const content = payload?.choices?.[0]?.message?.content;
-    if (typeof content !== "string") {
-      throw new AiUpstreamError(
-        "openai-compatible",
-        200,
-        "Response had no message content",
-      );
-    }
-    return content;
+    return messageContent(payload);
   },
   async transcribeAudio(config, request) {
     const form = new FormData();
@@ -140,7 +178,6 @@ export const openAiCompatibleAdapter: AiProviderAdapter = {
     return payload.text;
   },
   async readImage(config, request) {
-    const isOpenAi = config.provider === ModelProvider.OPENAI;
     const body: Record<string, unknown> = {
       model: config.model,
       messages: [
@@ -158,9 +195,8 @@ export const openAiCompatibleAdapter: AiProviderAdapter = {
           ],
         },
       ],
+      ...answerLimit(config, request.maxTokens),
     };
-    if (isOpenAi) body.max_completion_tokens = request.maxTokens;
-    else body.max_tokens = request.maxTokens;
     const payload = (await postJson(
       "openai-compatible",
       joinUrl(config.baseUrl, "chat/completions"),

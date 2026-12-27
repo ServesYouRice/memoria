@@ -236,12 +236,6 @@ export const SLOW_QUERY_THRESHOLD_MS = 1000;
 // ============================================================================
 
 /**
- * Debounce delay for autosave in milliseconds
- * Default: 500ms (half second)
- */
-export const AUTOSAVE_DEBOUNCE_MS = 500;
-
-/**
  * Timeout for autosave operations in milliseconds
  * Default: 30 seconds
  */

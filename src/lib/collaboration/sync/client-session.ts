@@ -109,8 +109,14 @@ export interface CanvasDocumentSnapshot {
   /**
    * The server closed the connection over a message too large to accept;
    * the session keeps its unsaved edits and retries with a growing delay.
+   * Stays set across those retries, until the server has stored every edit.
    */
   sendBlocked?: boolean;
+  /**
+   * Local edits were undone: the server refused a change, or this person may
+   * no longer edit. Set until `dismissDiscardedChanges()`.
+   */
+  discardedChanges?: "refused" | "access" | null;
   /**
    * Reading, writing or clearing the copy kept on this device failed, so
    * edits made since are held only in this tab until the server stores them.
@@ -172,10 +178,18 @@ const MESSAGE_TOO_BIG_CLOSE_CODE = 1009;
 const MAX_RETRY_DELAY_MS = 30_000;
 /** Hocuspocus message type of Yjs sync messages, and the update subtype. */
 const SYNC_MESSAGE_TYPE = 0;
+/** The type of the server's half of the handshake. */
+const SYNC_REPLY_MESSAGE_TYPE = 4;
 
 /** The provider's offline send queue, which its types keep private. */
 interface QueuedSocket {
   messageQueue?: unknown[];
+}
+
+/** The provider's batch of edits to send, private as well. */
+interface BatchingProvider {
+  pendingUpdates?: unknown[];
+  unsyncedChanges: number;
 }
 
 /**
@@ -195,11 +209,14 @@ function dropQueuedDocumentUpdates(provider: HocuspocusProvider): void {
         ),
     );
   }
-  const batch = provider as unknown as { pendingUpdates?: unknown[] };
+  const batch = provider as unknown as BatchingProvider;
   if (Array.isArray(batch.pendingUpdates)) batch.pendingUpdates = [];
 }
 
-function isDocumentUpdate(message: Uint8Array, documentName: string): boolean {
+/** The document, type and subtype in the header of a sync message. */
+function syncMessageHeader(
+  message: Uint8Array,
+): { name: string; type: number; subtype: number } | null {
   // Header: varString document name, varUint message type, varUint subtype.
   let offset = 0;
   const readVarUint = (): number => {
@@ -214,19 +231,36 @@ function isDocumentUpdate(message: Uint8Array, documentName: string): boolean {
   };
   try {
     const nameLength = readVarUint();
-    if (offset + nameLength > message.length) return false;
+    if (offset + nameLength > message.length) return null;
     const name = new TextDecoder().decode(
       message.subarray(offset, offset + nameLength),
     );
     offset += nameLength;
-    return (
-      name === documentName &&
-      readVarUint() === SYNC_MESSAGE_TYPE &&
-      readVarUint() === syncProtocol.messageYjsUpdate
-    );
+    return { name, type: readVarUint(), subtype: readVarUint() };
   } catch {
-    return false;
+    return null;
   }
+}
+
+function isDocumentUpdate(message: Uint8Array, documentName: string): boolean {
+  const header = syncMessageHeader(message);
+  return (
+    header?.name === documentName &&
+    header.type === SYNC_MESSAGE_TYPE &&
+    header.subtype === syncProtocol.messageYjsUpdate
+  );
+}
+
+/** The server asks for the changes it lacks; the provider answers at once. */
+function asksForChanges(data: unknown): boolean {
+  if (!(data instanceof ArrayBuffer) && !(data instanceof Uint8Array))
+    return false;
+  const header = syncMessageHeader(new Uint8Array(data));
+  return (
+    (header?.type === SYNC_MESSAGE_TYPE ||
+      header?.type === SYNC_REPLY_MESSAGE_TYPE) &&
+    header.subtype === syncProtocol.messageYjsSyncStep1
+  );
 }
 
 export function collaborationSyncUrl(location: {
@@ -279,6 +313,12 @@ export class CanvasDocumentSession {
   private cacheWrites: Promise<unknown> = Promise.resolve();
   /** connect() ran while the browser was offline; the online event connects. */
   private waitingForNetwork = false;
+  /**
+   * This connection's handshake has sent the server every change it lacks.
+   * Until then an edit would arrive ahead of the ones it builds on, and the
+   * server would refuse it.
+   */
+  private handshakeAnswered = false;
   /** The session could edit when it was signed out. */
   private writableBeforeSignOut = false;
 
@@ -322,6 +362,22 @@ export class CanvasDocumentSession {
     if (this.destroyed || !this.snapshot.signedOut || this.provider) return;
     this.clearRetry();
     this.connect();
+  }
+
+  /**
+   * The HTTP API says the login ended: connect again, so the sync server says
+   * it too (`signedOut`) rather than at its next check.
+   */
+  recheckSignIn(): void {
+    if (this.destroyed || !this.provider || !this.snapshot.connected) return;
+    this.disconnect();
+    this.update({ connected: false });
+    this.connect();
+  }
+
+  /** The person has read that edits were undone. */
+  dismissDiscardedChanges(): void {
+    if (this.snapshot.discardedChanges) this.update({ discardedChanges: null });
   }
 
   /** Settles once every device-copy write issued so far has finished. */
@@ -528,8 +584,15 @@ export class CanvasDocumentSession {
         dropQueuedDocumentUpdates(provider);
       },
       onStatus: ({ status }) => {
-        if (this.provider === provider)
-          this.update({ connected: status === "connected" });
+        if (this.provider !== provider) return;
+        if (status !== "connected") this.handshakeAnswered = false;
+        this.update({ connected: status === "connected" });
+      },
+      onMessage: ({ event }) => {
+        // Runs right before the provider reads the message and answers it. The
+        // provider's own socket calls this too, without `event`.
+        if (this.provider === provider && !this.handshakeAnswered)
+          this.handshakeAnswered = asksForChanges(event?.data);
       },
       onAuthenticated: ({ scope }) => {
         if (this.provider !== provider) return;
@@ -540,7 +603,7 @@ export class CanvasDocumentSession {
         if (couldWrite && !writable) {
           // Edit access is gone: local changes the server has not stored can
           // never be stored, so start again from the server's copy.
-          this.later(() => this.reset());
+          this.later(() => this.reset("access"));
           return;
         }
         if (this.snapshot.writable === writable) return;
@@ -559,8 +622,10 @@ export class CanvasDocumentSession {
       },
       onSynced: ({ state }) => {
         if (this.provider !== provider || !state) return;
-        this.retryAttempts = 0;
-        if (this.snapshot.sendBlocked) this.update({ sendBlocked: false });
+        // This says that the server's changes arrived, not that it took the
+        // ones sent to it: after an oversized one, wait for that.
+        if (!this.snapshot.sendBlocked || this.snapshot.unsavedChanges === 0)
+          this.sendUnblocked();
         if (!this.snapshot.ready || this.snapshot.restored)
           this.update({ ready: true, restored: false });
       },
@@ -569,6 +634,7 @@ export class CanvasDocumentSession {
         // The server acknowledges only after storing, and the handshake on
         // every (re)connect sends it whatever it lacks: at zero, every local
         // edit made so far is stored.
+        if (number === 0) this.sendUnblocked();
         if (number === 0 && this.snapshot.unsavedChanges > 0) {
           this.update({ pendingChanges: 0, unsavedChanges: 0 });
           this.writeCache((cache) => cache.saveMeta(this.cacheMeta()));
@@ -580,7 +646,10 @@ export class CanvasDocumentSession {
         if (this.provider !== provider) return;
         const reason = event?.reason;
         if (reason === SYNC_CLOSE_REASONS.invalidUpdate)
-          this.later(() => this.reset(this.options.onRejectedChange));
+          this.later(() => {
+            this.reset("refused");
+            this.options.onRejectedChange?.();
+          });
         else if (reason === SYNC_CLOSE_REASONS.forbidden)
           this.later(() => this.forbid());
         else if (reason === SYNC_CLOSE_REASONS.signedOut)
@@ -599,6 +668,13 @@ export class CanvasDocumentSession {
       },
     });
     this.provider = provider;
+    this.handshakeAnswered = false;
+  }
+
+  /** The connection works again: retry quickly the next time it fails. */
+  private sendUnblocked(): void {
+    this.retryAttempts = 0;
+    if (this.snapshot.sendBlocked) this.update({ sendBlocked: false });
   }
 
   /** Leave provider callbacks before replacing the provider. */
@@ -652,7 +728,8 @@ export class CanvasDocumentSession {
    * The login session ended. Unlike forbid(), the edits can still be stored
    * once the same user signs in again (the device copy is kept per user), so
    * keep the document, the device copy and the unsaved count, and only stop
-   * writing and dialling.
+   * writing and dialling. The role did not change, so `accessRevision` stays:
+   * asking the HTTP API for it would only answer 401.
    */
   private signOut(): void {
     this.clearRetry();
@@ -662,7 +739,6 @@ export class CanvasDocumentSession {
       signedOut: true,
       writable: false,
       connected: false,
-      accessRevision: this.snapshot.accessRevision + 1,
     });
   }
 
@@ -684,7 +760,11 @@ export class CanvasDocumentSession {
   }
 
   /** Drop the local document and load the server's copy. */
-  private reset(notify?: () => void): void {
+  private reset(reason: "refused" | "access"): void {
+    const discardedChanges =
+      reason === "refused" || this.snapshot.unsavedChanges > 0
+        ? reason
+        : this.snapshot.discardedChanges;
     this.clearRetry();
     this.disconnect();
     this.detachDocument();
@@ -700,10 +780,11 @@ export class CanvasDocumentSession {
       unsavedChanges: 0,
       restored: false,
       localChanges: false,
+      sendBlocked: false,
+      discardedChanges,
       generation: this.snapshot.generation + 1,
       items: new Map(),
     });
-    notify?.();
     this.connect();
   }
 
@@ -792,13 +873,34 @@ export class CanvasDocumentSession {
     if (origin === CACHE_ORIGIN) return;
     // Updates applied by the provider come from the server; anything else
     // (canvas writes, the note editor) is a local change.
-    if (origin !== this.provider && this.snapshot.ready)
+    if (origin !== this.provider && this.snapshot.ready) {
       this.update({
         localChanges: true,
         unsavedChanges: this.snapshot.unsavedChanges + 1,
       });
+      this.withholdUntilHandshake();
+    }
     this.persistUpdate(update);
   };
+
+  /**
+   * An edit made while the handshake runs is part of its answer; take it out
+   * of the provider's batch, which would send it sooner.
+   */
+  private withholdUntilHandshake(): void {
+    const provider = this.provider;
+    if (!provider || !this.snapshot.connected || this.handshakeAnswered) return;
+    // The provider adds the edit to its batch after this listener.
+    queueMicrotask(() => {
+      if (this.provider !== provider || this.handshakeAnswered) return;
+      const batch = provider as unknown as BatchingProvider;
+      if (!batch.pendingUpdates?.length) return;
+      batch.pendingUpdates = [];
+      // It counted the batch as one change to confirm; the handshake has its
+      // own.
+      batch.unsyncedChanges = Math.max(1, batch.unsyncedChanges - 1);
+    });
+  }
 
   private onItemsChanged = (
     events: Array<Y.YEvent<Y.AbstractType<unknown>>>,

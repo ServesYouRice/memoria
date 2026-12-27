@@ -37,6 +37,7 @@ import {
 } from "@/lib/services/duplicates";
 import { enqueueLinkEnrichment } from "@/lib/services/link-enrichment";
 import { findOrCreateInbox } from "@/lib/services/clip-batch";
+import { assertLockedInboxPrivate } from "@/lib/services/inbox-destination";
 import {
   importedLinkSchema,
   type ImportedLink,
@@ -262,6 +263,7 @@ export async function importNextChunk(
       for (const canvasId of [...groups.keys()].sort()) {
         const links = groups.get(canvasId)!;
         await lockCanvasForMutation(tx, canvasId);
+        if (canvasId === inbox) await assertLockedInboxPrivate(tx, canvasId);
         const found = await findExistingLinks(
           tx,
           userId,

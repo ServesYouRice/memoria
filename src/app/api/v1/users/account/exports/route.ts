@@ -45,6 +45,7 @@ export const POST = withApiHandler(async () => {
         status: AccountExportStatus.QUEUED,
         formatVersion: ACCOUNT_EXPORT_FORMAT_VERSION,
         storageMode: process.env.UPLOAD_STORAGE || "local",
+        // Provisional: the worker starts the 24 hours again on completion.
         expiresAt: new Date(Date.now() + ACCOUNT_EXPORT_RETENTION_MS),
       },
     });

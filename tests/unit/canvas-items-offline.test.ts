@@ -9,6 +9,7 @@ vi.mock("@/lib/api/fetch-client", async (importOriginal) => ({
 
 const { listItemsOrOfflinePlaceholder } =
   await import("@/lib/hooks/use-canvas-items");
+const { ApiError, holdLoginRedirect } = await import("@/lib/api/fetch-client");
 
 function setOnline(online: boolean) {
   vi.spyOn(navigator, "onLine", "get").mockReturnValue(online);
@@ -46,6 +47,19 @@ describe("listItemsOrOfflinePlaceholder", () => {
     apiFetch.mockRejectedValue(new Error("Forbidden"));
     await expect(listItemsOrOfflinePlaceholder("canvas-1")).rejects.toThrow(
       "Forbidden",
+    );
+  });
+
+  it("returns the placeholder for an ended login only while the canvas asks to sign in", async () => {
+    setOnline(true);
+    apiFetch.mockRejectedValue(new ApiError(401, "Please sign in"));
+    const release = holdLoginRedirect(() => {});
+    await expect(
+      listItemsOrOfflinePlaceholder("canvas-1"),
+    ).resolves.toMatchObject({ items: [], offlinePlaceholder: true });
+    release();
+    await expect(listItemsOrOfflinePlaceholder("canvas-1")).rejects.toThrow(
+      "Please sign in",
     );
   });
 });

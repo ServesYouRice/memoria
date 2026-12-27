@@ -5,13 +5,20 @@
 import { spawn, type ChildProcess } from "child_process";
 import { createServer, type Server } from "http";
 import type { AddressInfo } from "net";
+import { mkdtempSync, rmSync, statSync } from "fs";
+import { tmpdir } from "os";
 import { join } from "path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, describe, expect, it } from "vitest";
 
 let server: Server | undefined;
 let child: ChildProcess | undefined;
+const folder = mkdtempSync(join(tmpdir(), "memoria-scheduler-"));
+const heartbeat = join(folder, "heartbeat");
+
+afterAll(() => rmSync(folder, { recursive: true, force: true }));
 
 afterEach(async () => {
+  rmSync(heartbeat, { force: true });
   child?.kill("SIGKILL");
   child = undefined;
   await new Promise<void>((resolve) =>
@@ -41,10 +48,23 @@ function startScheduler(env: Record<string, string>) {
     process.execPath,
     [join(process.cwd(), "scripts/scheduler.mjs")],
     {
-      env: { ...process.env, CRON_SECRET: "test-secret", ...env },
-      stdio: "ignore",
+      env: {
+        ...process.env,
+        CRON_SECRET: "test-secret",
+        HEARTBEAT_FILE: heartbeat,
+        ...env,
+      },
+      stdio: ["ignore", "ignore", "pipe"],
     },
   );
+  const errors = { text: "" };
+  child.stderr!.on("data", (chunk) => (errors.text += chunk));
+  /** Every line written to stderr; fails on a line that is not JSON. */
+  return () =>
+    errors.text
+      .split("\n")
+      .filter(Boolean)
+      .map((line) => JSON.parse(line) as Record<string, unknown>);
 }
 
 describe("scheduler retry", () => {
@@ -70,10 +90,64 @@ describe("scheduler retry", () => {
   }, 15_000);
 
   it("refuses a retry delay under one second", async () => {
-    startScheduler({ SCHEDULER_RETRY_MS: "10" });
+    const errors = startScheduler({ SCHEDULER_RETRY_MS: "10" });
     const code = await new Promise<number | null>((resolve) =>
-      child!.once("exit", resolve),
+      child!.once("close", resolve),
     );
-    expect(code).not.toBe(0);
+    expect(code).toBe(1);
+    expect(errors()).toEqual([
+      expect.objectContaining({
+        level: "error",
+        module: "scheduler",
+        msg: "Scheduler stopped",
+        error: expect.objectContaining({
+          message: "SCHEDULER_RETRY_MS must be at least 1000",
+        }),
+      }),
+    ]);
   });
+});
+
+describe("scheduler errors and heartbeat", () => {
+  it("writes a failed call as one JSON line", async () => {
+    const { baseUrl } = await startCronStub(100);
+    const errors = startScheduler({ SCHEDULER_BASE_URL: baseUrl });
+    await expect
+      .poll(() => errors().length, { timeout: 8_000 })
+      .toBeGreaterThan(0);
+    expect(errors()[0]).toMatchObject({
+      level: "error",
+      time: expect.any(Number),
+      module: "scheduler",
+      msg: "Scheduled call failed",
+      path: "/api/cron/version-history",
+      status: 503,
+    });
+  }, 15_000);
+
+  it("keeps the heartbeat fresh while the app is unreachable", async () => {
+    // Port 9 (discard) refuses the connection.
+    const errors = startScheduler({ SCHEDULER_BASE_URL: "http://127.0.0.1:9" });
+    await expect
+      .poll(() => errors().length, { timeout: 8_000 })
+      .toBeGreaterThanOrEqual(3);
+    const first = statSync(heartbeat).mtimeMs;
+    await expect
+      .poll(() => statSync(heartbeat).mtimeMs, { timeout: 8_000 })
+      .toBeGreaterThan(first);
+  }, 20_000);
+
+  it("goes on working when the heartbeat file cannot be written", async () => {
+    const { calls, baseUrl } = await startCronStub(0);
+    const errors = startScheduler({
+      SCHEDULER_BASE_URL: baseUrl,
+      HEARTBEAT_FILE: join(folder, "missing", "heartbeat"),
+    });
+    await expect.poll(() => calls.length, { timeout: 8_000 }).toBe(3);
+    expect(errors()).toEqual([
+      expect.objectContaining({
+        msg: "The heartbeat file could not be written",
+      }),
+    ]);
+  }, 15_000);
 });

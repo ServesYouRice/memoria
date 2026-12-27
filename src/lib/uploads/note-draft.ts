@@ -18,11 +18,24 @@ const MAX_BODY_LINES = 300;
 const BULLET = /^\s*(?:[-*•]|\d+[.)])\s+/;
 const ORDERED = /^\s*\d+[.)]\s+/;
 
+const TITLE_EDGE = /[*_"'`\s]/;
+
+/**
+ * Drops the edge characters from both ends in linear time. A regular
+ * expression ending in `+$` starts over at every blank of a long run.
+ */
+function trimTitleEdges(line: string): string {
+  let start = 0;
+  let end = line.length;
+  while (start < end && TITLE_EDGE.test(line[start]!)) start += 1;
+  while (end > start && TITLE_EDGE.test(line[end - 1]!)) end -= 1;
+  return line.slice(start, end);
+}
+
 function cleanTitle(line: string): string {
-  return line
-    .replace(/^\s*#{1,6}\s*/, "")
-    .replace(/^\s*title\s*:\s*/i, "")
-    .replace(/^[*_"'`\s]+|[*_"'`\s]+$/g, "")
+  return trimTitleEdges(
+    line.replace(/^\s*#{1,6}\s*/, "").replace(/^\s*title\s*:\s*/i, ""),
+  )
     .replace(/\s+/g, " ")
     .slice(0, MAX_TITLE_LENGTH)
     .trim();
@@ -34,15 +47,15 @@ function cleanInline(line: string): string {
     .replace(/\*\*(.+?)\*\*/g, "$1")
     .replace(/__(.+?)__/g, "$1")
     .replace(/^\s*#{1,6}\s+/, "")
-    .replace(/\s+$/g, "");
+    .trimEnd();
 }
 
 /** First non-empty line is the title; the rest is the body. */
 export function parseNoteDraft(text: string, fallbackTitle: string): NoteDraft {
   const lines = text.replace(/\r\n?/g, "\n").split("\n");
-  while (lines.length && !lines[0]!.trim()) lines.shift();
-  const title = cleanTitle(lines.shift() ?? "") || fallbackTitle;
-  const body = lines
+  const first = lines.findIndex((line) => line.trim() !== "");
+  const title = (first < 0 ? "" : cleanTitle(lines[first]!)) || fallbackTitle;
+  const body = (first < 0 ? [] : lines.slice(first + 1))
     .join("\n")
     .trim()
     .replace(/^\s*(body|note)\s*:\s*/i, "")

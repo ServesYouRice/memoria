@@ -463,3 +463,100 @@ describe("speech-to-text and image reading", () => {
     ]);
   });
 });
+
+describe("short answer limits on models that think first", () => {
+  const chat = (provider: ModelProvider, model: string) => ({
+    provider,
+    model,
+    apiKey: "k",
+    baseUrl: "https://ai.example.com/v1",
+  });
+  const image = {
+    image: new Uint8Array([1]),
+    mimeType: "image/png",
+    prompt: "Read",
+    system: "Read",
+    maxTokens: 900,
+  };
+
+  it.each([
+    // OpenAI: "none" exists from gpt-5.1 on; earlier models think at least a bit.
+    [ModelProvider.OPENAI, "gpt-5.4-mini", "none"],
+    [ModelProvider.OPENAI, "gpt-5.5", "none"],
+    [ModelProvider.OPENAI, "gpt-6-luna", "none"],
+    [ModelProvider.OPENAI, "gpt-5-mini", "low"],
+    [ModelProvider.OPENAI, "o4-mini", "low"],
+    // Not adjustable, or no reasoning model at all.
+    [ModelProvider.OPENAI, "gpt-5-pro", undefined],
+    [ModelProvider.OPENAI, "gpt-5-chat-latest", undefined],
+    [ModelProvider.OPENAI, "gpt-4o-mini", undefined],
+    // Gemini: only 2.5 Flash can switch thinking off.
+    [ModelProvider.GEMINI, "gemini-2.5-flash", "none"],
+    [ModelProvider.GEMINI, "models/gemini-2.5-flash-lite", "none"],
+    [ModelProvider.GEMINI, "gemini-2.5-pro", "low"],
+    [ModelProvider.GEMINI, "gemini-3.5-flash-lite", "low"],
+    [ModelProvider.GEMINI, "gemini-helium", "low"],
+    [ModelProvider.GEMINI, "gemini-2.0-flash", undefined],
+    // Unknown models behind these; an unsupported field could be refused.
+    [ModelProvider.OPENROUTER, "openai/gpt-5.4", undefined],
+    [ModelProvider.OPENAI_COMPAT, "gpt-5.4", undefined],
+  ])("%s %s is sent reasoning_effort %s", async (provider, model, effort) => {
+    const reply = { choices: [{ message: { content: "ok" } }] };
+    let fetchMock = mockFetch(jsonResponse(reply));
+    await openAiCompatibleAdapter.generateText(chat(provider, model), request);
+    expect(lastCall(fetchMock).body.reasoning_effort).toBe(effort);
+
+    fetchMock = mockFetch(jsonResponse(reply));
+    await openAiCompatibleAdapter.readImage!(chat(provider, model), image);
+    expect(lastCall(fetchMock).body.reasoning_effort).toBe(effort);
+  });
+
+  it.each([
+    ["an empty text", { content: "" }],
+    ["no text at all", {}],
+  ])(
+    "reports an answer the limit cut off before its first word (%s)",
+    async (_name, message) => {
+      const reply = { choices: [{ finish_reason: "length", message }] };
+      const config = chat(ModelProvider.OPENROUTER, "some/thinker");
+      mockFetch(jsonResponse(reply));
+      await expect(
+        openAiCompatibleAdapter.generateText(config, request),
+      ).rejects.toMatchObject({ status: 200, hint: "answer-limit" });
+      mockFetch(jsonResponse(reply));
+      await expect(
+        openAiCompatibleAdapter.readImage!(config, image),
+      ).rejects.toMatchObject({ status: 200, hint: "answer-limit" });
+    },
+  );
+
+  it("reports it for the Anthropic adapter too", async () => {
+    const reply = {
+      stop_reason: "max_tokens",
+      content: [{ type: "thinking", thinking: "" }],
+    };
+    const config = chat(ModelProvider.ANTHROPIC, "claude-sonnet-5-5");
+    mockFetch(jsonResponse(reply));
+    await expect(
+      anthropicAdapter.generateText(config, request),
+    ).rejects.toMatchObject({ status: 200, hint: "answer-limit" });
+    mockFetch(jsonResponse(reply));
+    await expect(
+      anthropicAdapter.readImage!(config, image),
+    ).rejects.toMatchObject({ status: 200, hint: "answer-limit" });
+  });
+
+  it("keeps an answer that was cut off after it began", async () => {
+    mockFetch(
+      jsonResponse({
+        choices: [{ finish_reason: "length", message: { content: "a, b" } }],
+      }),
+    );
+    await expect(
+      openAiCompatibleAdapter.generateText(
+        chat(ModelProvider.OPENAI, "gpt-5.4"),
+        request,
+      ),
+    ).resolves.toBe("a, b");
+  });
+});

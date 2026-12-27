@@ -75,7 +75,11 @@ describe("home page bottom sign-up button", () => {
       /const CTA_LABEL_COLOR = "(#[0-9a-f]{6})"/i,
     )?.[1];
     expect(label).toBeDefined();
-    const ctaBlock = source.slice(source.lastIndexOf("Create account") - 600);
+    const ctaBlock = source.slice(
+      source.indexOf("{entry.closingTitle}"),
+      source.lastIndexOf("{entry.action.label}"),
+    );
+    expect(ctaBlock).toContain("color: CTA_LABEL_COLOR");
     expect(ctaBlock).toContain('background: "#fff"');
     expect(ctaBlock).toContain('background: "#f1f5f9"');
     expect(contrast(label!, "#ffffff")).toBeGreaterThanOrEqual(4.5);

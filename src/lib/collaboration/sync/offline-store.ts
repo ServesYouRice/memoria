@@ -268,8 +268,7 @@ class IndexedDbCanvasDocumentCache implements CanvasDocumentCache {
       // nothing). The read and the write share one readwrite transaction, so
       // a compaction in another tab cannot run between them.
       const existing = (await result(states.get(this.key))) as
-        | Uint8Array
-        | undefined;
+        Uint8Array | undefined;
       let merged = state;
       if (existing) {
         try {
@@ -291,9 +290,10 @@ class IndexedDbCanvasDocumentCache implements CanvasDocumentCache {
   }
 
   // This deletes every update row of the canvas, including rows another tab
-  // appended. Right on the forbid path (access is gone); whether the reset
-  // path should keep other tabs' rows is open (plan question Q-004 of section
-  // 7878a3ed849f8bf4ae43d821), so it is unchanged.
+  // appended, on purpose. After a lost right those edits can never be stored.
+  // After a rejected change they may build on it, and loading them again
+  // would bring the rejected change back. A tab that is still open keeps its
+  // own edits in memory and sends them itself.
   clear(): Promise<void> {
     return this.serial(async (db) => {
       const transaction = db.transaction(

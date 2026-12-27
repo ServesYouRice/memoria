@@ -19,6 +19,7 @@ export interface DrawingPreviewProps {
     y: number;
     width: number;
     height: number;
+    points: [number, number, number, number];
   } | null;
   zoom: number;
   /** Outline colour for shape and arrow drags; follows light/dark mode. */
@@ -49,7 +50,7 @@ export function DrawingPreview({
   }
 
   if (currentCreation) {
-    const { type, x, y, width, height } = currentCreation;
+    const { type, x, y, width, height, points } = currentCreation;
     return (
       <Layer listening={false}>
         {type === "shape" ? (
@@ -65,7 +66,7 @@ export function DrawingPreview({
           />
         ) : (
           <Arrow
-            points={[x, y, x + width, y + height]}
+            points={points}
             stroke={previewStroke}
             fill={previewStroke}
             strokeWidth={PREVIEW_STROKE_WIDTH}

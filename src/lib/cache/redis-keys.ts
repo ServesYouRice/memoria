@@ -4,16 +4,16 @@
  * The shared Valkey grants Memoria's ACL user only `~memoria:*` (keys) and
  * `&memoria:*` (channels). The client in `redis-client.ts` applies the prefix
  * to every key through ioredis `keyPrefix`, Lua `KEYS` included. ioredis does
- * not prefix pub/sub channels or `SCAN MATCH` patterns, so those go through
- * `redisChannel()` and `redisScanPattern()` here. Callers name keys without
- * the prefix.
+ * not prefix pub/sub channels, so those go through `redisChannel()` here.
+ * Callers name keys without the prefix. Never look keys up with KEYS, SCAN or
+ * RANDOMKEY: the shared Valkey refuses all three.
  */
 
 export const DEFAULT_REDIS_KEY_PREFIX = "memoria:";
 
 /**
  * Letters, digits and `_.:-`, ending in `:`. No glob characters, so the
- * prefix is literal inside an ACL pattern or a `SCAN MATCH`.
+ * prefix is literal inside an ACL pattern.
  */
 export const REDIS_KEY_PREFIX_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,62}:$/;
 
@@ -35,9 +35,4 @@ export function getRedisKeyPrefix(): string {
 /** A pub/sub channel under the prefix; use for PUBLISH and SUBSCRIBE alike. */
 export function redisChannel(name: string): string {
   return `${getRedisKeyPrefix()}${name}`;
-}
-
-/** A `SCAN MATCH` pattern under the prefix; keys it returns carry the prefix. */
-export function redisScanPattern(pattern: string): string {
-  return `${getRedisKeyPrefix()}${pattern}`;
 }

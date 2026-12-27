@@ -38,8 +38,11 @@ vi.mock("@/lib/collaboration/sync/offline-store", () => ({
 
 import {
   describeSaveStatus,
+  describeSyncProblem,
   documentSaveStatus,
+  documentSyncProblem,
 } from "@/features/canvas/save-status";
+import { SyncProblemNotice } from "@/features/canvas/components/SyncProblemNotice";
 import { useOfflineCacheOwner } from "@/features/canvas/hooks/use-offline-cache-owner";
 import { CanvasAccessiblePanel } from "@/features/canvas/components/CanvasAccessiblePanel";
 import { CanvasDocumentContext } from "@/lib/hooks/use-canvas-document";
@@ -152,6 +155,91 @@ describe("describeSaveStatus", () => {
     expect(describeSaveStatus("saved", { offlineChanges: 4 }).label).toBe(
       "Saved",
     );
+  });
+});
+
+describe("why edits do not sync", () => {
+  afterEach(() => cleanup());
+
+  it("tells an ended login, an oversized and a refused change apart", () => {
+    const fine = { forbidden: false };
+    expect(documentSyncProblem(fine)).toBeNull();
+    expect(documentSyncProblem({ ...fine, sendBlocked: true })).toBe(
+      "tooLarge",
+    );
+    expect(documentSyncProblem({ ...fine, discardedChanges: "refused" })).toBe(
+      "undoneRefused",
+    );
+    expect(documentSyncProblem({ ...fine, discardedChanges: "access" })).toBe(
+      "undoneAccess",
+    );
+    // Without a login nothing else can be solved first.
+    expect(
+      documentSyncProblem({ ...fine, signedOut: true, sendBlocked: true }),
+    ).toBe("signedOut");
+    expect(
+      documentSyncProblem({ forbidden: true, signedOut: true }),
+    ).toBeNull();
+  });
+
+  it("says where unsaved edits are after the login ended", () => {
+    expect(
+      describeSyncProblem("signedOut", { unsavedChanges: 0 }).message,
+    ).toBe("You are signed out. Sign in again to keep editing.");
+    expect(
+      describeSyncProblem("signedOut", { unsavedChanges: 2 }).message,
+    ).toBe(
+      "You are signed out. 2 changes are kept on this device and will sync when you sign in again with the same account.",
+    );
+    expect(
+      describeSyncProblem("signedOut", {
+        unsavedChanges: 1,
+        deviceCopyFailed: true,
+      }).message,
+    ).toContain("1 change is held only in this tab. Keep it open");
+  });
+
+  it("offers signing in, in a new tab when this one holds the only copy", () => {
+    const { rerender } = render(
+      <SyncProblemNotice
+        canvasId="c1"
+        problem="signedOut"
+        unsavedChanges={1}
+      />,
+    );
+    const link = screen.getByRole("link", { name: "Sign in" });
+    expect(link.getAttribute("href")).toBe(
+      "/auth/login?callbackUrl=%2Fcanvas%2Fc1",
+    );
+    expect(link.getAttribute("target")).toBeNull();
+    rerender(
+      <SyncProblemNotice
+        canvasId="c1"
+        problem="signedOut"
+        unsavedChanges={1}
+        deviceCopyFailed
+      />,
+    );
+    expect(
+      screen
+        .getByRole("link", { name: "Sign in (new tab)" })
+        .getAttribute("target"),
+    ).toBe("_blank");
+  });
+
+  it("lets the person put away the news of an undone change", () => {
+    const onDismiss = vi.fn();
+    render(
+      <SyncProblemNotice
+        canvasId="c1"
+        problem="undoneRefused"
+        unsavedChanges={0}
+        onDismiss={onDismiss}
+      />,
+    );
+    expect(screen.getByRole("alert").textContent).toContain("was undone");
+    screen.getByRole("button", { name: "Got it" }).click();
+    expect(onDismiss).toHaveBeenCalledOnce();
   });
 });
 

@@ -22,7 +22,6 @@ import {
   DEFAULT_REDIS_KEY_PREFIX,
   parseRedisKeyPrefix,
   redisChannel,
-  redisScanPattern,
 } from "@/lib/cache/redis-keys";
 import {
   canvasChannel,
@@ -62,7 +61,7 @@ describe("REDIS_KEY_PREFIX", () => {
 
   it.each([
     "memoria", // no trailing colon: memoria* would also match memoriax
-    "memoria*:", // glob characters would widen SCAN MATCH
+    "memoria*:", // glob characters would widen an ACL pattern
     "memoria?:",
     "[m]emoria:",
     " memoria:",
@@ -73,14 +72,12 @@ describe("REDIS_KEY_PREFIX", () => {
     expect(() => parseRedisKeyPrefix(value)).toThrow(/REDIS_KEY_PREFIX/);
   });
 
-  it("prefixes channels and SCAN patterns, which ioredis keyPrefix skips", () => {
+  it("prefixes channels, which ioredis keyPrefix skips", () => {
     expect(redisChannel("collaboration:probe")).toBe(
       "memoria:collaboration:probe",
     );
-    expect(redisScanPattern("unfurl:*")).toBe("memoria:unfurl:*");
     process.env.REDIS_KEY_PREFIX = "memoria-staging:";
     expect(redisChannel("x")).toBe("memoria-staging:x");
-    expect(redisScanPattern("unfurl:*")).toBe("memoria-staging:unfurl:*");
   });
 
   it("puts every collaboration channel under the prefix", () => {
@@ -133,47 +130,5 @@ describe("Redis client", () => {
     const { getRedisClient } = await import("@/lib/cache/redis-client");
     expect(getRedisClient()).toBeNull();
     expect(redisConstructor).not.toHaveBeenCalled();
-  });
-});
-
-describe("unfurl cache stats", () => {
-  beforeEach(() => {
-    vi.resetModules();
-  });
-
-  it("counts with a prefixed SCAN across every cursor and never calls KEYS", async () => {
-    const scan = vi
-      .fn()
-      .mockResolvedValueOnce(["7", ["memoria:unfurl:a", "memoria:unfurl:b"]])
-      .mockResolvedValueOnce(["0", ["memoria:unfurl:c"]]);
-    const keys = vi.fn();
-    const info = vi.fn().mockResolvedValue("used_memory_human:1.00M\r\n");
-    vi.doMock("@/lib/cache/redis-client", () => ({
-      getRedisClient: () => ({ scan, keys, info }),
-    }));
-    const { getUnfurlCacheStats } = await import("@/lib/cache/unfurl-cache");
-
-    expect(await getUnfurlCacheStats()).toEqual({
-      totalKeys: 3,
-      memoryUsage: "1.00M",
-    });
-    expect(scan).toHaveBeenNthCalledWith(
-      1,
-      "0",
-      "MATCH",
-      "memoria:unfurl:*",
-      "COUNT",
-      250,
-    );
-    expect(scan).toHaveBeenNthCalledWith(
-      2,
-      "7",
-      "MATCH",
-      "memoria:unfurl:*",
-      "COUNT",
-      250,
-    );
-    expect(keys).not.toHaveBeenCalled();
-    vi.doUnmock("@/lib/cache/redis-client");
   });
 });

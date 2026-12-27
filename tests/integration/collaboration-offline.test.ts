@@ -102,6 +102,8 @@ function openSession(input: {
   sentSizes?: number[];
   /** Collects the address of every connection the session dials. */
   dialled?: string[];
+  /** Sends every frame this much later, as a slow network does. */
+  sendDelayMs?: number;
 }) {
   const headers = { origin: TEST_ORIGIN, cookie: input.member.cookie };
   const network = input.network;
@@ -117,7 +119,11 @@ function openSession(input: {
         length?: number;
       };
       sentSizes?.push(data.byteLength ?? data.length ?? 0);
-      super.send(...args);
+      if (!input.sendDelayMs) super.send(...args);
+      else
+        setTimeout(() => {
+          if (this.readyState === WebSocket.OPEN) super.send(...args);
+        }, input.sendDelayMs);
     }
   }
   const session = new CanvasDocumentSession({
@@ -464,5 +470,35 @@ describe("offline canvas edits", () => {
     expect(row?.positionX).toBe(9_100);
     // The document holds ~300 KB of notes; the edits are a few hundred bytes.
     expect(Math.max(...sentSizes)).toBeLessThan(50_000);
+  }, 40_000);
+
+  it("keeps edits made while the handshake of a reconnect still runs", async () => {
+    const url = await startServer();
+    const canvas = await createCanvas(owner.user.id);
+    const note = await visitOnline(url, canvas.id, owner);
+    const offline = await openOffline(canvas.id, owner);
+    const created = offline.createItem(noteInput(canvas.id, "Offline", 300));
+    await reload(offline);
+
+    // Slower than the 150 ms after which a batch of edits is sent.
+    const page = openSession({
+      url,
+      canvasId: canvas.id,
+      member: owner,
+      sendDelayMs: 300,
+    });
+    await waitFor(() => page.getSnapshot().connected);
+    for (let step = 1; step <= 40; step++) {
+      page.updateItem(created.id, { positionX: 300 + step });
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    await waitForStored(page, 20_000);
+
+    expect(page.getSnapshot().discardedChanges ?? null).toBeNull();
+    expect(page.hasItem(note.id)).toBe(true);
+    const row = await prisma.canvasItem.findUnique({
+      where: { id: created.id },
+    });
+    expect(row?.positionX).toBe(340);
   }, 40_000);
 });

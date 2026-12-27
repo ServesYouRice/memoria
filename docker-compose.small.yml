@@ -150,6 +150,12 @@ services:
     # Thumbnails, imports and canvas copies read and write uploads too.
     volumes:
       - uploads_data:/data/uploads
+    healthcheck:
+      test: ["CMD", "sh", "scripts/check-heartbeat.sh"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
     read_only: true
     tmpfs:
       - /tmp
@@ -165,7 +171,15 @@ services:
     environment:
       CRON_SECRET: ${CRON_SECRET}
       SCHEDULER_BASE_URL: http://app:3000
+    healthcheck:
+      test: ["CMD", "sh", "scripts/check-heartbeat.sh"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
     read_only: true
+    tmpfs:
+      - /tmp
 
   postgres:
     image: pgvector/pgvector:pg18

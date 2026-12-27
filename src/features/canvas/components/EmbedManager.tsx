@@ -50,9 +50,11 @@ function messageFor(error: unknown, fallback: string) {
 
 export interface EmbedManagerProps {
   canvasId: string;
+  /** An embed was made or revoked. */
+  onChange?: () => void;
 }
 
-export function EmbedManager({ canvasId }: EmbedManagerProps) {
+export function EmbedManager({ canvasId, onChange }: EmbedManagerProps) {
   const endpoint = `/api/v1/canvases/${canvasId}/embeds`;
   const [embeds, setEmbeds] = useState<EmbedSummary[]>([]);
   const [loading, setLoading] = useState(true);
@@ -102,6 +104,7 @@ export function EmbedManager({ canvasId }: EmbedManagerProps) {
       setCreated({ embedUrl: data.embedUrl });
       setLabel("");
       setOrigins("");
+      onChange?.();
       await load();
     } catch (err) {
       setError(messageFor(err, "Failed to create embed"));
@@ -123,6 +126,7 @@ export function EmbedManager({ canvasId }: EmbedManagerProps) {
     setError(null);
     try {
       await apiFetch(`${endpoint}/${embed.id}`, { method: "DELETE" });
+      onChange?.();
       await load();
     } catch (err) {
       setError(messageFor(err, "Failed to revoke embed"));

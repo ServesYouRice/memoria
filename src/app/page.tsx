@@ -1,6 +1,7 @@
 import Image from "next/image";
 import { redirect } from "next/navigation";
 import { auth } from "@/lib/auth";
+import { env } from "@/lib/env";
 import {
   Box,
   Button,
@@ -79,11 +80,11 @@ const STRENGTHS = [
   },
   {
     title: "AI on your own key, no credits",
-    text: "Connect your own AI provider key. Memoria sells no credits and counts no AI quota of its own.",
+    text: "Connect your own AI provider key; Memoria sells no credits. Settings shows the daily limit that guards against runaway use.",
   },
   {
     title: "Agents suggest, you approve",
-    text: "AI agents you connect propose changes; nothing moves until you approve it, and you can undo it afterwards.",
+    text: "AI agents you connect propose changes and wait for your approval, unless you let one edit without asking. You can undo their changes.",
   },
   {
     title: "Keeps working offline",
@@ -94,6 +95,36 @@ const STRENGTHS = [
     text: "Host your own copy. Passkeys, two-step codes and exporting everything are part of every copy.",
   },
 ];
+
+/**
+ * What the page offers a visitor, by REGISTRATION_MODE: only an open copy
+ * can promise an account. An invited person has a link that opens the
+ * sign-up form, so the page itself leads to signing in.
+ */
+const ENTRY = {
+  open: {
+    action: { label: "Create account", href: "/auth/register" },
+    note: "Already have an account?",
+    link: { label: "Sign in", href: "/auth/login" },
+    closingTitle: "Start your first canvas",
+    closingText: "Make an account, open a canvas and drop in your first note.",
+  },
+  invite: {
+    action: { label: "Sign in", href: "/auth/login" },
+    note: "New here? Accounts are by invitation: open the link you were sent.",
+    link: null,
+    closingTitle: "Back to your canvases",
+    closingText:
+      "Sign in to carry on. To join, ask the person who runs this copy for an invitation.",
+  },
+  closed: {
+    action: { label: "Sign in", href: "/auth/login" },
+    note: "This copy of Memoria takes no new accounts right now.",
+    link: null,
+    closingTitle: "Back to your canvases",
+    closingText: "Sign in to carry on where you left off.",
+  },
+} as const;
 
 type Picture = { name: string; width: number; height: number; alt: string };
 
@@ -140,6 +171,7 @@ export default async function Home() {
   if (session?.user) {
     redirect("/dashboard");
   }
+  const entry = ENTRY[env.REGISTRATION_MODE];
 
   return (
     <Box sx={{ minHeight: "100dvh", bgcolor: "background.default" }}>
@@ -209,14 +241,19 @@ export default async function Home() {
               Lay out your ideas the way you think about them, then share the
               canvas with the people you plan with.
             </Typography>
-            <Button href="/auth/register" variant="contained" size="large">
-              Create account
+            <Button href={entry.action.href} variant="contained" size="large">
+              {entry.action.label}
             </Button>
             <Typography variant="body2" sx={{ color: "text.secondary", mt: 2 }}>
-              Already have an account?{" "}
-              <Link href="/auth/login" sx={{ fontWeight: 600 }}>
-                Sign in
-              </Link>
+              {entry.note}
+              {entry.link && (
+                <>
+                  {" "}
+                  <Link href={entry.link.href} sx={{ fontWeight: 600 }}>
+                    {entry.link.label}
+                  </Link>
+                </>
+              )}
             </Typography>
           </Box>
 
@@ -352,13 +389,13 @@ export default async function Home() {
             gutterBottom
             sx={{ fontSize: { xs: "1.75rem", md: "2.25rem" } }}
           >
-            Start your first canvas
+            {entry.closingTitle}
           </Typography>
           <Typography sx={{ opacity: 0.9, maxWidth: 480, mx: "auto", mb: 4 }}>
-            Make an account, open a canvas and drop in your first note.
+            {entry.closingText}
           </Typography>
           <Button
-            href="/auth/register"
+            href={entry.action.href}
             size="large"
             variant="contained"
             sx={{
@@ -373,7 +410,7 @@ export default async function Home() {
               },
             }}
           >
-            Create account
+            {entry.action.label}
           </Button>
           <Typography variant="body2" sx={{ opacity: 0.85, mt: 3 }}>
             You can have up to {LAUNCH_LIMITS.canvasesPerUser} canvases per

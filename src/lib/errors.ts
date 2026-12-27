@@ -13,6 +13,7 @@
 import { NextResponse } from "next/server";
 import { ZodError } from "zod";
 import { logger } from "@/lib/logger";
+import { redactTokenPath } from "@/lib/logger/token-path";
 import { getRequestId } from "@/lib/api/request-context";
 import * as Sentry from "@sentry/nextjs";
 
@@ -470,7 +471,15 @@ export function errorResponse(
       safeInstance = undefined;
     }
   }
-  logger.error({ error, instance: safeInstance, requestId }, "API Error");
+  logger.error(
+    {
+      error,
+      // Share, embed and invitation addresses carry their token in the path.
+      instance: safeInstance && redactTokenPath(safeInstance),
+      requestId,
+    },
+    "API Error",
+  );
 
   if (error instanceof ApiError) {
     // A 5xx ApiError is a server failure (a broken response contract, an

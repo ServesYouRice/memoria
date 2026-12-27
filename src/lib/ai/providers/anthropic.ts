@@ -1,5 +1,6 @@
 import {
   AiUpstreamError,
+  answerLimitError,
   joinUrl,
   postJson,
   toBase64,
@@ -31,10 +32,14 @@ function textFrom(payload: MessagesResponse): string {
   if (!Array.isArray(payload?.content)) {
     throw new AiUpstreamError("anthropic", 200, "Response had no content");
   }
-  return payload.content
+  const text = payload.content
     .filter((block) => block?.type === "text" && typeof block.text === "string")
     .map((block) => block.text)
     .join("");
+  if (payload.stop_reason === "max_tokens" && !text.trim()) {
+    throw answerLimitError("anthropic");
+  }
+  return text;
 }
 
 /**
@@ -90,46 +95,19 @@ export const anthropicAdapter: AiProviderAdapter = {
     embeddings: false,
   },
   async generateText(config, request) {
-    const body: Record<string, unknown> = {
-      model: config.model,
-      max_tokens: request.maxTokens,
-      system: request.system,
-      messages: alternatingMessages(request.history ?? [], request.prompt),
-    };
-    if (CLAUDE_EFFORT_MODEL.test(config.model)) {
-      body.output_config = { effort: "low" };
-    }
     // `temperature` is deliberately not sent: current Claude models reject
     // non-default sampling parameters.
-
-    const payload = (await postJson(
-      "anthropic",
-      joinUrl(config.baseUrl, "v1/messages"),
+    const payload = await postMessages(
+      config,
       {
-        "x-api-key": config.apiKey,
-        "anthropic-version": ANTHROPIC_API_VERSION,
+        model: config.model,
+        max_tokens: request.maxTokens,
+        system: request.system,
+        messages: alternatingMessages(request.history ?? [], request.prompt),
       },
-      body,
       request.signal,
-      config.pinnedIp,
-    )) as MessagesResponse;
-
-    if (payload?.stop_reason === "refusal") {
-      throw new AiUpstreamError(
-        "anthropic",
-        200,
-        "The model declined the request",
-      );
-    }
-    if (!Array.isArray(payload?.content)) {
-      throw new AiUpstreamError("anthropic", 200, "Response had no content");
-    }
-    return payload.content
-      .filter(
-        (block) => block?.type === "text" && typeof block.text === "string",
-      )
-      .map((block) => block.text)
-      .join("");
+    );
+    return textFrom(payload);
   },
   // Image content blocks; there is no Anthropic speech-to-text endpoint.
   async readImage(config, request) {

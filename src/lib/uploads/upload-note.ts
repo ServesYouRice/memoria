@@ -35,6 +35,7 @@ import { isAiEnabled, runBudgetedAi } from "@/lib/ai/budget";
 import {
   AiBudgetError,
   AiDisabledError,
+  AiAnswerLimitError,
   AiProviderError,
 } from "@/lib/ai/errors";
 import { generateText, readImageText, transcribeAudio } from "@/lib/ai/service";
@@ -256,7 +257,9 @@ function toJobError(error: unknown): unknown {
   }
   if (error instanceof AiProviderError) {
     const keyRejected = /rejected the saved key/.test(error.detail ?? "");
-    return new UploadNoteJobError(error.detail ?? error.title, !keyRejected);
+    // The same request would most likely use up its limit again, at a cost.
+    const retryable = !keyRejected && !(error instanceof AiAnswerLimitError);
+    return new UploadNoteJobError(error.detail ?? error.title, retryable);
   }
   if (error instanceof ApiError) {
     // Not configured, capability missing, AI disabled, unusable base URL.

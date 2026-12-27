@@ -38,7 +38,13 @@
     }
   },
   "permissions": ["tabs", "storage", "activeTab", "scripting", "contextMenus"],
-  "optional_host_permissions": ["https://*/*", "http://*/*"],
+  "optional_host_permissions": [
+    "https://*/*",
+    "http://localhost/*",
+    "http://*.localhost/*",
+    "http://127.0.0.1/*",
+    "http://[::1]/*"
+  ],
   "browser_specific_settings": {
     "gecko": {
       "id": "tab-saver@memoria.app",

@@ -11,6 +11,7 @@ import { ItemType } from "@/types/canvas";
 import { parseCanvasItemContent } from "@/lib/validation/canvas-item";
 import { ForbiddenError, NotFoundError } from "@/lib/errors";
 import {
+  assertLockedInboxPrivate,
   findInbox,
   privateInboxForCapture,
 } from "@/lib/services/inbox-destination";
@@ -95,6 +96,11 @@ export const POST = withApiHandler(async (request: NextRequest) => {
     summary: `Ingest ${data.type} into Inbox`,
     rung: AGENT_CAPABILITY_RUNGS.INGEST,
     actionKind: AgentActionKind.INGEST,
+    ...(data.canvasId
+      ? {}
+      : {
+          assertLocked: (tx) => assertLockedInboxPrivate(tx, targetCanvas.id),
+        }),
   });
 
   return NextResponse.json(result, { status: 201 });

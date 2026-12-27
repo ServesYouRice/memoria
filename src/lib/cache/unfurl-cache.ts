@@ -5,7 +5,6 @@
  */
 
 import { getRedisClient } from "./redis-client";
-import { redisScanPattern } from "./redis-keys";
 import { createLogger } from "@/lib/logger";
 
 const logger = createLogger("unfurl-cache");
@@ -112,46 +111,5 @@ function normalizeUrl(url: string): string {
   } catch {
     // If URL parsing fails, use the original string unchanged
     return url;
-  }
-}
-
-/**
- * Get cache statistics
- */
-export async function getUnfurlCacheStats(): Promise<{
-  totalKeys: number;
-  memoryUsage: string;
-} | null> {
-  const redis = getRedisClient();
-  if (!redis) return null;
-
-  try {
-    // SCAN, never KEYS: KEYS blocks the server and the shared Valkey's ACL
-    // refuses it. keyPrefix does not reach MATCH, so the pattern carries it.
-    const match = redisScanPattern("unfurl:*");
-    let totalKeys = 0;
-    let cursor = "0";
-    do {
-      const [next, keys] = await redis.scan(
-        cursor,
-        "MATCH",
-        match,
-        "COUNT",
-        250,
-      );
-      totalKeys += keys.length;
-      cursor = next;
-    } while (cursor !== "0");
-    const info = await redis.info("memory");
-    const memoryMatch = info.match(/used_memory_human:(.+)/);
-    const memoryUsage = memoryMatch?.[1] ? memoryMatch[1].trim() : "unknown";
-
-    return {
-      totalKeys,
-      memoryUsage,
-    };
-  } catch (error) {
-    logger.error({ error }, "Error getting unfurl cache stats");
-    return null;
   }
 }

@@ -10,6 +10,10 @@ import { ForbiddenError, NotFoundError } from "@/lib/errors";
 import { invalidateCanvasCache } from "@/lib/cache/canvas-cache";
 import { withApiHandler } from "@/lib/api/route-handler";
 import { ActivityType, logActivity } from "@/lib/activity";
+import {
+  canvasAccessCounts,
+  toCanvasAccessSummary,
+} from "@/lib/sharing/access-summary";
 
 const updateCanvasSchema = z
   .object({
@@ -59,6 +63,7 @@ export const GET = withApiHandler(
         shareToken: true,
         createdAt: true,
         updatedAt: true,
+        _count: canvasAccessCounts(),
       },
     });
     if (!canvasData) {
@@ -101,6 +106,7 @@ export const GET = withApiHandler(
       createdAt: canvasData.createdAt.toISOString(),
       updatedAt: canvasData.updatedAt.toISOString(),
       shares,
+      access: isOwner ? toCanvasAccessSummary(canvasData._count) : null,
       accessLevel: isOwner ? "OWNER" : shares[0]?.role || "VIEW",
     });
   },

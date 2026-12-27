@@ -96,6 +96,7 @@ vi.mock("@/lib/services/inbox-destination", () => {
   return {
     findInbox: async () => inbox,
     privateInboxForCapture: async () => inbox,
+    assertLockedInboxPrivate: async () => undefined,
   };
 });
 vi.mock("@/lib/db", () => ({

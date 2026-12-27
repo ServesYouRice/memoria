@@ -208,6 +208,7 @@ describe("bounded-response and cursor continuation", () => {
             thumbnailKey: "thumb/key/123",
             thumbnailRevision: "42",
             isPublic: true,
+            access: { people: 1, invited: 0, embeds: 0 },
             createdAt: "2026-08-01T12:00:00.000Z",
             updatedAt: "2026-08-02T15:30:00.000Z",
           },

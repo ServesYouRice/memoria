@@ -171,4 +171,49 @@ describe("AI set-up (IMP-102)", () => {
     expect(screen.getByLabelText("Server address")).toBeTruthy();
     expect(screen.queryByRole("link", { name: /key page/ })).toBeNull();
   });
+
+  it("asks for the key again when only the address changes", async () => {
+    fetchMock.mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          ...off,
+          current: {
+            id: "c1",
+            provider: "OPENAI",
+            model: "gpt-5.4-mini",
+            baseUrl: null,
+            status: "ACTIVE",
+            hasKey: true,
+          },
+        }),
+      ),
+    );
+    await renderSettings();
+    const save = screen.getByRole("button", {
+      name: "Save and test",
+    }) as HTMLButtonElement;
+    const blocked = () =>
+      save.disabled || save.getAttribute("aria-disabled") === "true";
+    expect(blocked()).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: "More options" }));
+    const address = screen.getByLabelText("Server address (optional)");
+    fireEvent.change(address, {
+      target: { value: "https://other.example/v1" },
+    });
+    expect(blocked()).toBe(true);
+    expect(
+      screen.getByText(
+        "The server address changed, so the key is needed again.",
+      ),
+    ).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("API key"), {
+      target: { value: "sk-again" },
+    });
+    expect(blocked()).toBe(false);
+    fireEvent.change(screen.getByLabelText("API key"), {
+      target: { value: "" },
+    });
+    fireEvent.change(address, { target: { value: "" } });
+    expect(blocked()).toBe(false);
+  });
 });

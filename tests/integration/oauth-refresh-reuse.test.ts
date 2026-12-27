@@ -20,7 +20,7 @@ afterAll(async () => {
 
 const REDIRECT = "https://claude.ai/api/mcp/auth_callback";
 
-async function oauthGrant(userId?: string) {
+async function oauthConsent(userId?: string) {
   const user = userId
     ? { id: userId }
     : await prisma.user.create({
@@ -60,8 +60,12 @@ async function oauthGrant(userId?: string) {
       redirectUri: REDIRECT,
       codeVerifier: verifier,
     });
-  const tokens = await exchange();
-  return { user, clientId: registration.client_id, tokens, exchange };
+  return { user, clientId: registration.client_id, exchange };
+}
+
+async function oauthGrant(userId?: string) {
+  const consent = await oauthConsent(userId);
+  return { ...consent, tokens: await consent.exchange() };
 }
 
 describe("refresh-token reuse (RFC 9700 4.14.2)", () => {
@@ -131,6 +135,54 @@ describe("authorization-code reuse (RFC 6749 4.1.2)", () => {
     await expect(
       refreshAccessToken({ clientId, refreshToken: rotated.refresh_token }),
     ).rejects.toMatchObject({ error: "invalid_grant" });
+  });
+
+  it("leaves no live token when the code is used twice at once", async () => {
+    const { user, exchange } = await oauthConsent();
+    // Storing this person's tokens takes a while, so the second use arrives
+    // after the code is used up and before its tokens are there.
+    await prisma.$executeRawUnsafe(
+      `CREATE FUNCTION slow_token_${user.id}() RETURNS trigger LANGUAGE plpgsql
+       AS $$ BEGIN PERFORM pg_sleep(0.5); RETURN NEW; END $$`,
+    );
+    await prisma.$executeRawUnsafe(
+      `CREATE TRIGGER slow_token_${user.id} BEFORE INSERT ON "OAuthToken"
+       FOR EACH ROW WHEN (NEW."userId" = '${user.id}')
+       EXECUTE FUNCTION slow_token_${user.id}()`,
+    );
+    try {
+      const first = exchange();
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      await expect(exchange()).rejects.toMatchObject({
+        error: "invalid_grant",
+      });
+      await first;
+    } finally {
+      await prisma.$executeRawUnsafe(
+        `DROP FUNCTION slow_token_${user.id}() CASCADE`,
+      );
+    }
+    expect(
+      await prisma.oAuthToken.count({
+        where: { userId: user.id, revokedAt: null },
+      }),
+    ).toBe(0);
+  });
+
+  it("uses the code up when the first attempt comes from another client", async () => {
+    const { user, exchange } = await oauthConsent();
+    const other = await registerClient({
+      client_name: "Other",
+      redirect_uris: [REDIRECT],
+    });
+    for (const clientId of [other.client_id, undefined]) {
+      await expect(exchange(clientId)).rejects.toMatchObject({
+        error: "invalid_grant",
+      });
+    }
+    expect(await prisma.oAuthToken.count({ where: { userId: user.id } })).toBe(
+      0,
+    );
   });
 
   it("does not revoke when another client presents the used code", async () => {

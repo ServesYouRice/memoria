@@ -31,15 +31,19 @@ export function isPreselected(tab) {
 }
 
 /**
- * Loopback development hosts, the only ones plain http:// may reach:
- * localhost (and *.localhost), 127.0.0.0/8 and [::1]. URL.hostname keeps the
- * brackets around IPv6 addresses.
+ * This computer's own addresses, the only ones plain http:// may reach:
+ * localhost (and *.localhost), 127.0.0.1 and [::1], the same ones
+ * manifest.json may ask access to. URL.hostname keeps the brackets around
+ * IPv6 addresses.
  */
 export function isLoopbackHost(hostname) {
   const host = String(hostname || "").toLowerCase();
-  if (host === "localhost" || host.endsWith(".localhost")) return true;
-  if (host === "[::1]") return true;
-  return /^127(?:\.(?:25[0-5]|2[0-4]\d|1?\d?\d)){3}$/.test(host);
+  return (
+    host === "localhost" ||
+    host.endsWith(".localhost") ||
+    host === "127.0.0.1" ||
+    host === "[::1]"
+  );
 }
 
 /**
@@ -328,7 +332,10 @@ export async function sendClip({ serverUrl, apiKey, page, fetchImpl = fetch }) {
   return response.json();
 }
 
-/** The person's canvases as [{ id, name }], the Inbox first. */
+/**
+ * The person's canvases as [{ id, name, inbox, shared }], the Inbox first.
+ * Servers from before the marks send only id and name.
+ */
 export async function fetchCanvases({ serverUrl, apiKey, fetchImpl = fetch }) {
   const url = `${normalizeServerUrl(serverUrl)}${CANVASES_PATH}`;
   let response;
@@ -352,14 +359,47 @@ export async function fetchCanvases({ serverUrl, apiKey, fetchImpl = fetch }) {
 }
 
 /**
- * Which canvas the picker starts on: the last one chosen when it still
- * exists, otherwise the Inbox. An empty id lets the server pick the Inbox.
+ * The picker's entries as [{ id, name, label }]. The Inbox is the entry
+ * without an id: the server picks it and refuses once others can see it.
+ * Naming its id would count as a deliberate choice, so that happens only for
+ * an Inbox that is already shown as shared.
  */
-export function initialCanvasId(canvases, lastCanvasId) {
-  if (lastCanvasId && canvases.some((canvas) => canvas.id === lastCanvasId)) {
-    return lastCanvasId;
-  }
-  return canvases.find((canvas) => canvas.name === INBOX_NAME)?.id ?? "";
+export function pickerOptions(canvases) {
+  const marked = canvases.some((canvas) => typeof canvas.inbox === "boolean");
+  const isInbox = (canvas) =>
+    marked ? canvas.inbox : canvas.name === INBOX_NAME;
+  const inbox = canvases.find(isInbox);
+  const first =
+    inbox && inbox.shared
+      ? { id: "", name: "", label: "Choose a canvas" }
+      : {
+          id: "",
+          name: inbox?.name ?? INBOX_NAME,
+          label: inbox?.name ?? INBOX_NAME,
+        };
+  return [
+    first,
+    ...canvases
+      .filter((canvas) => canvas !== inbox || canvas.shared)
+      .map(({ id, name, shared }) => ({
+        id,
+        name,
+        label: shared ? `${name} (shared)` : name,
+      })),
+  ];
+}
+
+/**
+ * Which entry the picker starts on: the last one chosen when it is still
+ * offered, otherwise the first (the Inbox). An Inbox chosen while it was
+ * private and shared since then has to be chosen again.
+ */
+export function initialCanvasId(canvases, lastCanvasId, lastCanvasShared) {
+  const last = canvases.find((canvas) => canvas.id === lastCanvasId);
+  if (last?.inbox && !lastCanvasShared) return "";
+  return pickerOptions(canvases).some((option) => option.id === lastCanvasId)
+    ? lastCanvasId
+    : "";
 }
 
 /**

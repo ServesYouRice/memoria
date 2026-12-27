@@ -223,4 +223,63 @@ describe("outbox worker resilience", () => {
       "outbox_poll_failures_total",
     );
   });
+
+  it("reports progress while long jobs fill every slot, until one is stuck past its deadline", async () => {
+    vi.useFakeTimers();
+    try {
+      const controller = new AbortController();
+      repository.claimOutboxJobs.mockResolvedValueOnce([job()]);
+      // The handler ends at its deadline, but recording that never returns.
+      repository.failOutboxJob.mockReturnValue(new Promise(() => undefined));
+      const onProgress = vi.fn();
+      void runOutboxWorker({
+        prisma,
+        handlers: { "test.job": () => new Promise<void>(() => undefined) },
+        signal: controller.signal,
+        owner: "worker-test",
+        handlerTimeoutMs: 10_000,
+        leaseMs: 30_000,
+        concurrency: 1,
+        onProgress,
+      });
+
+      await vi.advanceTimersByTimeAsync(9_000);
+      expect(onProgress.mock.calls.length).toBeGreaterThanOrEqual(9);
+
+      await vi.advanceTimersByTimeAsync(65_000);
+      onProgress.mockClear();
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(onProgress).not.toHaveBeenCalled();
+      controller.abort();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("reports no progress while a claim hangs, and does while claims fail", async () => {
+    vi.useFakeTimers();
+    try {
+      const controller = new AbortController();
+      const onProgress = vi.fn();
+      repository.claimOutboxJobs.mockRejectedValue(new Error("db down"));
+      void runOutboxWorker({
+        prisma,
+        handlers: { "test.job": vi.fn() },
+        signal: controller.signal,
+        owner: "worker-test",
+        onProgress,
+      });
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(onProgress.mock.calls.length).toBeGreaterThanOrEqual(5);
+
+      repository.claimOutboxJobs.mockReturnValue(new Promise(() => undefined));
+      await vi.advanceTimersByTimeAsync(2_000);
+      onProgress.mockClear();
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(onProgress).not.toHaveBeenCalled();
+      controller.abort();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

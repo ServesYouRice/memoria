@@ -280,7 +280,8 @@ describe("browser extension popup: save this page (IMP-093)", () => {
     expect(document.getElementById("page")!.hidden).toBe(false);
     expect(document.getElementById("main")!.hidden).toBe(true);
     expect(document.getElementById("page-title")!.textContent).toBe("A post");
-    expect(select().value).toBe("cinbox00000000000000000a");
+    // No id: the server picks the Inbox and refuses a shared one.
+    expect(select().value).toBe("");
     expect([...select().options].map((o) => o.textContent)).toEqual([
       "Inbox",
       "Trip",
@@ -328,11 +329,65 @@ describe("browser extension popup: save this page (IMP-093)", () => {
     );
 
     // Choosing another canvas is remembered for next time.
+    select().value = "";
+    select().dispatchEvent(new Event("change"));
+    await flush();
+    expect(store.lastCanvasId).toBe("");
+    expect(store.lastCanvasName).toBe("Inbox");
+  });
+
+  const marked = (inboxShared: boolean) =>
+    jsonResponse({
+      canvases: [
+        {
+          id: "cinbox00000000000000000a",
+          name: "Inbox",
+          inbox: true,
+          shared: inboxShared,
+        },
+        {
+          id: "ctrip000000000000000000b",
+          name: "Trip",
+          inbox: false,
+          shared: true,
+        },
+      ],
+    }) as never;
+
+  it("marks shared canvases and forgets an Inbox that was shared later", async () => {
+    vi.mocked(fetch).mockResolvedValue(marked(true));
+    await openPopup([page], {
+      view: "page",
+      stored: { lastCanvasId: "cinbox00000000000000000a" },
+    });
+    expect([...select().options].map((o) => o.textContent)).toEqual([
+      "Choose a canvas",
+      "Inbox (shared)",
+      "Trip (shared)",
+    ]);
+    expect(select().value).toBe("");
+    // The right-click menu reads the stored choice.
+    expect(store.lastCanvasId).toBe("");
+
+    // Picking the shared Inbox on purpose is remembered.
     select().value = "cinbox00000000000000000a";
     select().dispatchEvent(new Event("change"));
     await flush();
-    expect(store.lastCanvasId).toBe("cinbox00000000000000000a");
-    expect(store.lastCanvasName).toBe("Inbox");
+    expect(store).toMatchObject({
+      lastCanvasId: "cinbox00000000000000000a",
+      lastCanvasName: "Inbox",
+      lastCanvasShared: true,
+    });
+  });
+
+  it("keeps the remembered canvas when the list cannot be read", async () => {
+    vi.mocked(fetch).mockRejectedValue(new Error("offline"));
+    await openPopup([page], {
+      view: "page",
+      stored: { lastCanvasId: "ctrip000000000000000000b" },
+    });
+    expect(select().value).toBe("");
+    expect(store.lastCanvasId).toBe("ctrip000000000000000000b");
   });
 
   it("reports a link that is already saved with a way to open it", async () => {
