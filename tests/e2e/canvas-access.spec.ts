@@ -15,6 +15,11 @@ function cardAccess(page: Page, name: string) {
     .getByTestId("canvas-access");
 }
 
+/** What the header of the open canvas says about it. */
+function headerAccess(page: Page) {
+  return page.locator("header").getByTestId("canvas-access");
+}
+
 /** IMP-181: cards and the canvas header say who can see a canvas. */
 test("cards follow a canvas from private to shared, public and back", async ({
   page,
@@ -33,6 +38,7 @@ test("cards follow a canvas from private to shared, public and back", async ({
 
   // The share window says what a role can see before anyone is invited.
   await page.goto(`/canvas/${canvas.id}`);
+  await expect(headerAccess(page)).toHaveText("Private");
   await page.getByRole("button", { name: "Share canvas" }).click();
   const dialog = page.getByRole("dialog");
   await expect(dialog).toContainText(
@@ -75,6 +81,10 @@ test("cards follow a canvas from private to shared, public and back", async ({
   await page.reload();
   await expect(cardAccess(page, canvas.name)).toContainText("Public link");
   await expect(cardAccess(page, canvas.name)).toContainText("Shared with 1");
+  await page.goto(`/canvas/${canvas.id}`);
+  await expect(headerAccess(page)).toContainText("Public link");
+  await expect(headerAccess(page)).toContainText("Shared with 1");
+  await page.goto("/dashboard");
 
   const closed = await page.request.delete(
     `/api/v1/canvases/${canvas.id}/public`,
@@ -82,5 +92,21 @@ test("cards follow a canvas from private to shared, public and back", async ({
   expect(closed.ok()).toBe(true);
   await page.reload();
   await expect(cardAccess(page, canvas.name)).toHaveText("Shared with 1");
+  await page.goto(`/canvas/${canvas.id}`);
+  await expect(headerAccess(page)).toHaveText("Shared with 1");
+
+  // The last guest goes: private again, on the card and in the header.
+  const { shares } = await (
+    await page.request.get(`/api/v1/canvases/${canvas.id}/share`)
+  ).json();
+  expect(shares).toHaveLength(1);
+  const revoked = await page.request.delete(
+    `/api/v1/canvases/${canvas.id}/share/${shares[0].id}`,
+  );
+  expect(revoked.ok()).toBe(true);
+  await page.reload();
+  await expect(headerAccess(page)).toHaveText("Private");
+  await page.goto("/dashboard");
+  await expect(cardAccess(page, canvas.name)).toHaveText("Private");
   await guestContext.close();
 });
