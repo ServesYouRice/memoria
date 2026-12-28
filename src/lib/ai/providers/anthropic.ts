@@ -16,6 +16,10 @@ export const ANTHROPIC_API_VERSION = "2023-06-01";
 // thinking and keep the reserved output budget for the answer.
 const CLAUDE_EFFORT_MODEL = /^claude-(opus|sonnet|haiku|fable)-5/i;
 
+// Of those, the ones that refuse a request to turn thinking off.
+const CLAUDE_ALWAYS_THINKS =
+  /^claude-(fable-5|mythos-5|opus-5-[56]|sonnet-5-6)(?!\d)/i;
+
 interface MessagesResponse {
   stop_reason?: string | null;
   content?: Array<{ type?: string; text?: string }>;
@@ -94,6 +98,7 @@ export const anthropicAdapter: AiProviderAdapter = {
     readImage: true,
     embeddings: false,
   },
+  alwaysThinks: (model) => CLAUDE_ALWAYS_THINKS.test(model),
   async generateText(config, request) {
     // `temperature` is deliberately not sent: current Claude models reject
     // non-default sampling parameters.

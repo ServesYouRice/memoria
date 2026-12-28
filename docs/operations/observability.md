@@ -169,7 +169,9 @@ a provider performs an at-least-once retry.
 Owner: AI operations. Direct provider requests reserve worst-case tokens and
 cost atomically in Redis before execution. `AI_ENABLED=false` is the operator
 kill switch; `AI_DAILY_TOKEN_BUDGET`, `AI_DAILY_COST_MICRO_USD`, and
-`AI_MAX_CONCURRENT_PER_USER` bound each account. Any budget rejection warns and
+`AI_MAX_CONCURRENT_PER_USER` bound each account. Models that think before every
+answer and cannot be told not to reserve 4,096 more output tokens per request;
+without room for them the request is refused and not charged. Any budget rejection warns and
 is visible in account settings. The separate agent-action gauge warns at 80% of
 `AI_ACTION_BUDGET_DAILY` and becomes critical above 100%. Investigate runaway
 automation or unexpected reservations before raising either budget.

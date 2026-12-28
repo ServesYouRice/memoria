@@ -560,3 +560,39 @@ describe("short answer limits on models that think first", () => {
     ).resolves.toBe("a, b");
   });
 });
+
+describe("alwaysThinks", () => {
+  it.each([
+    [ModelProvider.GEMINI, "gemini-2.5-pro", true],
+    [ModelProvider.GEMINI, "gemini-3-pro-preview", true],
+    [ModelProvider.GEMINI, "gemini-2.5-flash", false],
+    [ModelProvider.GEMINI, "gemini-2.0-flash", false],
+    [ModelProvider.OPENAI, "o4-mini", true],
+    [ModelProvider.OPENAI, "gpt-5-mini", true],
+    [ModelProvider.OPENAI, "gpt-5-pro", true],
+    [ModelProvider.OPENAI, "gpt-5-chat-latest", false],
+    [ModelProvider.OPENAI, "gpt-5.4", false],
+    [ModelProvider.OPENAI, "gpt-4o-mini", false],
+    [ModelProvider.OPENROUTER, "google/gemini-2.5-pro", false],
+    [ModelProvider.OPENAI_COMPAT, "o4-mini", false],
+  ])("%s %s: %s", (provider, model, expected) => {
+    expect(openAiCompatibleAdapter.alwaysThinks(model, provider)).toBe(
+      expected,
+    );
+  });
+
+  it.each([
+    ["claude-opus-5-6", true],
+    ["claude-opus-5-5", true],
+    ["claude-sonnet-5-6", true],
+    ["claude-fable-5-2", true],
+    ["claude-haiku-5-5", false],
+    ["claude-opus-5", false],
+    ["claude-sonnet-5-5", false],
+    ["claude-haiku-4-5", false],
+  ])("Anthropic %s: %s", (model, expected) => {
+    expect(anthropicAdapter.alwaysThinks(model, ModelProvider.ANTHROPIC)).toBe(
+      expected,
+    );
+  });
+});

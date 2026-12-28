@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  AI_THINKING_TOKENS,
   getAiUsage,
+  reserveThinkingTokens,
   resetAiBudgetForTests,
   runBudgetedAi,
 } from "@/lib/ai/budget";
@@ -173,6 +175,70 @@ describe("AI resource budgets", () => {
       gates.forEach((open) => open());
       await Promise.all(running);
       expect((await getAiUsage("user-a")).activeRequests).toBe(0);
+    });
+  });
+
+  describe("room for thinking", () => {
+    const call = (operation = reserveThinkingTokens) =>
+      runBudgetedAi(
+        "user-a",
+        { prompt: "1234", maxOutputTokens: 9 },
+        operation,
+      );
+
+    beforeEach(() => {
+      vi.stubEnv("AI_DAILY_COST_MICRO_USD", "1000000");
+      vi.stubEnv("AI_MAX_CONCURRENT_PER_USER", "50");
+    });
+
+    it("is counted before the provider is called", async () => {
+      vi.stubEnv("AI_DAILY_TOKEN_BUDGET", "10000");
+      const seen: number[] = [];
+      await call(async () => {
+        const room = await reserveThinkingTokens();
+        seen.push(room, (await getAiUsage("user-a")).tokensUsed);
+        return room;
+      });
+      expect(seen).toEqual([AI_THINKING_TOKENS, AI_THINKING_TOKENS + 10]);
+    });
+
+    it.each([
+      ["token", "AI_DAILY_TOKEN_BUDGET"],
+      ["cost", "AI_DAILY_COST_MICRO_USD"],
+    ])(
+      "is refused past the daily %s limit, and charges nothing",
+      async (_name, variable) => {
+        vi.stubEnv("AI_DAILY_TOKEN_BUDGET", "1000000");
+        vi.stubEnv(variable, "1000");
+        await expect(call()).rejects.toMatchObject({
+          status: 429,
+          detail: expect.stringMatching(/thinks before it answers.*Settings/),
+          extensions: expect.objectContaining({ code: "AI_THINKING_BUDGET" }),
+        });
+        expect(await getAiUsage("user-a")).toMatchObject({
+          tokensUsed: 0,
+          costMicroUsdUsed: 0,
+          activeRequests: 0,
+          rejections: 1,
+        });
+      },
+    );
+
+    it("never passes the daily limit with calls at the same time", async () => {
+      const limit = 3 * (AI_THINKING_TOKENS + 10) + 200;
+      vi.stubEnv("AI_DAILY_TOKEN_BUDGET", String(limit));
+      const results = await Promise.allSettled(
+        Array.from({ length: 12 }, () => call()),
+      );
+      const granted = results.filter((r) => r.status === "fulfilled").length;
+      expect(granted).toBe(3);
+      expect((await getAiUsage("user-a")).tokensUsed).toBe(
+        3 * (AI_THINKING_TOKENS + 10),
+      );
+    });
+
+    it("gives nothing outside a budgeted call", async () => {
+      await expect(reserveThinkingTokens()).resolves.toBe(0);
     });
   });
 });

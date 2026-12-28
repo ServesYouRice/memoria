@@ -68,6 +68,8 @@ export type AiAdapterId = "openai-compatible" | "anthropic";
 export interface AiProviderAdapter {
   readonly id: AiAdapterId;
   readonly capabilities: AiCapabilities;
+  /** The model thinks before every answer and cannot be told not to. */
+  alwaysThinks(model: string, provider: ModelProvider): boolean;
   generateText(
     config: AiProviderConfig,
     request: AiTextRequest,
