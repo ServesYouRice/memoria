@@ -6,6 +6,7 @@
  */
 import { expect, test, type Page } from "@playwright/test";
 import {
+  DEFAULT_PASSWORD,
   createCanvas,
   createNote,
   registerAndVerify,
@@ -147,4 +148,49 @@ test("an editor keeps editing offline, reloads, and syncs on reconnect", async (
   expect(
     await page.evaluate((cacheName) => caches.has(cacheName), SHELL_CACHE),
   ).toBe(false);
+});
+
+/** IMP-180: the header says when waiting for the network does not help. */
+test("an ended login is named, and signing in again syncs the edit", async ({
+  page,
+  context,
+}) => {
+  const email = uniqueEmail("offline-signed-out");
+  await registerAndVerify(page, email);
+  const canvas = await createCanvas(page, "Signed Out Canvas");
+  await createNote(page, canvas.id, "Edited without a login");
+  await page.goto(`/canvas/${canvas.id}`);
+  const items = itemList(page, canvas.name);
+  const row = items.getByLabel("note: Edited without a login");
+  await expect(row).toBeVisible();
+  await expect
+    .poll(() => deviceCopy(page, canvas.id), { timeout: 15_000 })
+    .toMatchObject({ writable: true, unsavedChanges: 0 });
+
+  await context.setOffline(true);
+  await row.focus();
+  await row.press("ArrowRight");
+  await expect
+    .poll(() => deviceCopy(page, canvas.id))
+    .toMatchObject({ unsavedChanges: 1 });
+  await context.clearCookies();
+  await context.setOffline(false);
+
+  await expect(page.getByLabel("Save status")).toHaveText("Signed out", {
+    timeout: 45_000,
+  });
+  const notice = page.getByTestId("sync-problem");
+  await expect(notice).toContainText("1 change is kept on this device");
+
+  await notice.getByRole("link", { name: "Sign in" }).click();
+  await page.getByLabel("Email").fill(email);
+  await page.getByLabel("Password", { exact: true }).fill(DEFAULT_PASSWORD);
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page).toHaveURL(new RegExp(`/canvas/${canvas.id}`), {
+    timeout: 15_000,
+  });
+  await expect
+    .poll(() => deviceCopy(page, canvas.id), { timeout: 30_000 })
+    .toMatchObject({ unsavedChanges: 0 });
+  await expect(notice).toHaveCount(0);
 });

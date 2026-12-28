@@ -24,6 +24,12 @@ empty database, because Prisma refuses `migrate reset` from an agent). It
 fixed the four failures it found. `pnpm gate e2e` and the image build did not
 run: under 5 GB of free disk and only Chromium.
 
+On 2026-12-28 an agent session ran the browser suite on Chromium only (29
+tests) and the strict smoke test, on Node 26.15.1. The production build ran as
+processes behind the real Caddyfile with two sync servers, not in the
+production image. Left for the dev machine: `pnpm gate e2e` on Firefox and
+WebKit, and one image build to read its size (IMP-156).
+
 ## DOING
 
 | Card | Outcome | Evidence |
@@ -47,12 +53,9 @@ CHK-ME-1 to CHK-ME-3).
 | [IMP-119](tasks/IMP-119.md) | Settings page shows one copy of each field while it loads | DEC-022 |
 | [IMP-140](tasks/IMP-140.md) | Press and hold opens an item's menu on touch screens (built; needs a real iPhone check) | DEC-021 |
 | [IMP-115](tasks/IMP-115.md) | A hosted paid plan people can sign up and pay for | DEC-019 |
-| [IMP-154](tasks/IMP-154.md) | Run the stages the 2026-11-14 batch skipped (build, integration, redis pass; `pnpm gate e2e` left) | DEC-023 | The 2026-11-14 batch was merged without its build, integration and browser stages (owner, 2026-11-14). An agent session ran build, integration and redis on 2026-11-21 and fixed what failed (IMP-154). Still to run on the dev machine: `pnpm gate e2e` on Chromium, Firefox and WebKit, and one image build (`pnpm release`, dry run) to read its size (IMP-156); the session had under 5 GB of free disk and no Firefox or WebKit | Run both on the dev machine; record the image size and the largest layers (`docker history`) | | IMP-154, IMP-156, IMP-110, IMP-140 |
+| [IMP-154](tasks/IMP-154.md) | Run the stages the 2026-11-14 batch skipped (build, integration, redis and Chromium pass; Firefox, WebKit and one image build left) | DEC-023 |
 | [IMP-156](tasks/IMP-156.md) | Measure the production image; under 1 GB | DEC-023 |
 | [IMP-158](tasks/IMP-158.md) | Measure the outbox worker's memory with real PDFs on the shared server | IMP-056 |
-| [IMP-182](tasks/IMP-182.md) | On phones a recent canvas and quick capture are visible without scrolling (built; needs `pnpm gate e2e`) | |
-| [IMP-181](tasks/IMP-181.md) | Canvas cards show who can see a canvas; the share window explains access to earlier versions (built; needs `pnpm gate e2e`) | |
-| [IMP-180](tasks/IMP-180.md) | The canvas header says why edits are not syncing: signed out, too large, or refused (built; needs `pnpm gate e2e`) | |
 
 ## USER DECISIONS
 
