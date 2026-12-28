@@ -131,6 +131,11 @@ older release; an expand migration that damaged data can require one too. Do
 not roll back an incompatible image against that schema. Restore into isolation,
 verify it, and follow the recovery runbook before switching traffic.
 
+An older image also needs the settings it was started with. The sync process
+of earlier releases refuses to start without its bootstrap, operations, model
+key, mail and S3 settings, which this release no longer reads there. Remove
+them from the sync process only when no rollback to such an image is planned.
+
 ## Restore
 
 `docs/operations/backup-recovery.md` covers backups, the isolated restore
