@@ -169,6 +169,9 @@ export function RichTextEditor({
     [content],
   );
   const editor = useEditor({
+    // Its <style> element carries no nonce, so the Content-Security-Policy
+    // blocks it; src/app/tiptap.css holds the same rules.
+    injectCSS: false,
     extensions: collaboration
       ? [
           // The sync server's note schema, so the editor can only produce
