@@ -123,6 +123,21 @@ async function startExport() {
 }
 
 describe("account export cancellation", () => {
+  it("says that older downloads can miss entries", async () => {
+    routeFetch(async () => respond(true, {}));
+    render(
+      <SettingsContent
+        user={{ id: "u1", name: "Ada", email: "a@x.io" }}
+        section="data"
+      />,
+    );
+    expect(
+      await screen.findByText(
+        /Older downloads can miss some entries.*download your data again/,
+      ),
+    ).toBeTruthy();
+  });
+
   it.each([
     ["a 500 response", async () => respond(false, { detail: "boom" })],
     [

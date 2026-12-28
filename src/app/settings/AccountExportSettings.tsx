@@ -179,6 +179,10 @@ export function AccountExportSettings() {
         can leave this page and come back for it. The file is removed 24 hours
         after it is ready.
       </Typography>
+      <Typography variant="body2" sx={{ color: "text.secondary", mb: 2 }}>
+        Older downloads can miss some entries. If you kept one, download your
+        data again.
+      </Typography>
       <Button
         variant="outlined"
         startIcon={<DownloadIcon />}
