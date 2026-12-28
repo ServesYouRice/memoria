@@ -256,6 +256,42 @@ describe("answer limits of models that always think", () => {
     expect(run.usage!.tokensUsed).toBe(81 + AI_THINKING_TOKENS);
   });
 
+  it("raises the limit for reading an image too", async () => {
+    const readImage = vi.fn().mockResolvedValue("text");
+    const run = (thinks: boolean) => {
+      const provider = resolved({
+        capabilities: {
+          chat: true,
+          speechToText: false,
+          readImage: true,
+          embeddings: false,
+        },
+      });
+      Object.assign(provider.adapter, { readImage });
+      provider.adapter.alwaysThinks.mockReturnValue(thinks);
+      resolutionMocks.resolveAiProvider.mockResolvedValue(provider);
+      return runBudgetedAi(
+        "user-1",
+        { prompt: "Read", maxOutputTokens: 900 },
+        () =>
+          readImageText({
+            userId: "user-1",
+            image: new Uint8Array([1]),
+            mimeType: "image/png",
+            prompt: "Read",
+            system: "s",
+            maxTokens: 900,
+          }),
+      );
+    };
+    await run(false);
+    expect(readImage.mock.calls[0]![1].maxTokens).toBe(900);
+    await run(true);
+    expect(readImage.mock.calls[1]![1].maxTokens).toBe(
+      900 + AI_THINKING_TOKENS,
+    );
+  });
+
   it("sends nothing when the daily limit has no room", async () => {
     vi.stubEnv("AI_DAILY_TOKEN_BUDGET", "1000");
     const thinker = resolved();

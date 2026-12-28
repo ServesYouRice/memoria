@@ -290,6 +290,7 @@ describe("anthropicAdapter", () => {
       system: "You tag",
       messages: [{ role: "user", content: "Tag this" }],
       output_config: { effort: "low" },
+      thinking: { type: "between_tools" },
     });
   });
 
@@ -512,6 +513,31 @@ describe("short answer limits on models that think first", () => {
   });
 
   it.each([
+    ["claude-haiku-5-5", { type: "disabled" }],
+    ["claude-haiku-5-5-20261001", { type: "disabled" }],
+    ["claude-opus-5", { type: "disabled" }],
+    ["claude-sonnet-5", { type: "disabled" }],
+    ["claude-sonnet-5-5", { type: "between_tools" }],
+    // These refuse it and get more room for the answer instead.
+    ["claude-opus-5-5", undefined],
+    ["claude-opus-5-6", undefined],
+    ["claude-sonnet-5-6", undefined],
+    ["claude-fable-5-2", undefined],
+    // Does not think unless asked.
+    ["claude-haiku-4-5", undefined],
+  ])("%s is told not to think with %o", async (model, thinking) => {
+    const reply = { content: [{ type: "text", text: "ok" }] };
+    const config = chat(ModelProvider.ANTHROPIC, model);
+    let fetchMock = mockFetch(jsonResponse(reply));
+    await anthropicAdapter.generateText(config, request);
+    expect(lastCall(fetchMock).body.thinking).toEqual(thinking);
+
+    fetchMock = mockFetch(jsonResponse(reply));
+    await anthropicAdapter.readImage!(config, image);
+    expect(lastCall(fetchMock).body.thinking).toEqual(thinking);
+  });
+
+  it.each([
     ["an empty text", { content: "" }],
     ["no text at all", {}],
   ])(
@@ -589,6 +615,10 @@ describe("alwaysThinks", () => {
     ["claude-haiku-5-5", false],
     ["claude-opus-5", false],
     ["claude-sonnet-5-5", false],
+    ["claude-haiku-5-5-20261001", false],
+    ["claude-sonnet-5-20260601", false],
+    // Not known here: it gets the room rather than an empty answer.
+    ["claude-haiku-5-7", true],
     ["claude-haiku-4-5", false],
   ])("Anthropic %s: %s", (model, expected) => {
     expect(anthropicAdapter.alwaysThinks(model, ModelProvider.ANTHROPIC)).toBe(
