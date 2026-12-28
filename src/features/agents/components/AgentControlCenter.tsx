@@ -78,7 +78,7 @@ function interruptedRunText(suggestion: SuggestionRecord) {
     }`;
   }
   if (suggestion.mayHaveFinished) {
-    return `This run did not finish properly. Its change may already have been made: check your boards${
+    return `This run did not finish properly. Its change may already have been made: check your canvases${
       expired
         ? ". The suggestion has expired and cannot be approved again; reject it to close it."
         : " before you approve it again, or reject it."

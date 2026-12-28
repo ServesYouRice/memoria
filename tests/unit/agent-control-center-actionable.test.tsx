@@ -207,7 +207,7 @@ describe("AgentControlCenter actionable lists", () => {
     [
       "a run that may have written",
       { mayHaveFinished: true },
-      /may already have been made: check your boards before you approve/,
+      /may already have been made: check your canvases before you approve/,
       false,
     ],
     [
@@ -219,7 +219,7 @@ describe("AgentControlCenter actionable lists", () => {
     [
       "an expired run that may have written",
       { mayHaveFinished: true, expiresAt: "2026-01-02T00:00:00.000Z" },
-      /check your boards\. The suggestion has expired/,
+      /check your canvases\. The suggestion has expired/,
       true,
     ],
     [
