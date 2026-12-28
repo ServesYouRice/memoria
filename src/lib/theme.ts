@@ -502,6 +502,13 @@ export function createAppTheme() {
         },
       },
       MuiTooltip: {
+        defaultProps: {
+          // Closes at once instead of fading out. Pointed at again just as the
+          // fade ended, a tooltip came back without being placed: it lay over
+          // the control it belongs to and stayed there, because the pointer
+          // was then on the tooltip.
+          slotProps: { transition: { exit: false } },
+        },
         styleOverrides: {
           tooltip: {
             borderRadius: 8,
