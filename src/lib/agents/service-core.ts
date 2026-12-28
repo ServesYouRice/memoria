@@ -39,6 +39,7 @@ import { ARCHIVE_OPERATION, revertArchivedItem } from "@/lib/services/archive";
 import { assertCanvasScope } from "@/lib/agents/policy";
 import {
   completeClaimedSuggestionTx,
+  heldClaimWhere,
   interruptedClaimWhere,
   isInterruptedClaim,
   payloadWithClaim,
@@ -1212,16 +1213,10 @@ export async function rejectSuggestion(input: {
   return current;
 }
 
-export async function markSuggestionExecuted(input: {
-  userId: string;
-  suggestionId: string;
-}) {
+/** Marks the suggestion this claim holds EXECUTED; a no-op once it is. */
+export async function markSuggestionExecuted(claim: SuggestionClaim) {
   return prisma.suggestion.updateMany({
-    where: {
-      id: input.suggestionId,
-      userId: input.userId,
-      status: SuggestionStatus.EXECUTING,
-    },
+    where: heldClaimWhere(claim),
     data: {
       status: SuggestionStatus.EXECUTED,
       actedAt: new Date(),
@@ -1231,19 +1226,12 @@ export async function markSuggestionExecuted(input: {
 
 /**
  * Returns a claimed suggestion to APPROVED after its internal write failed
- * and rolled back. Conditional on EXECUTING, so it never revives a row that
- * finished or was rejected meanwhile.
+ * and rolled back. Conditional on this very claim, so it never revives a row
+ * that finished or was rejected meanwhile, nor one a later run has claimed.
  */
-export async function releaseSuggestionClaim(input: {
-  userId: string;
-  suggestionId: string;
-}) {
+export async function releaseSuggestionClaim(claim: SuggestionClaim) {
   return prisma.suggestion.updateMany({
-    where: {
-      id: input.suggestionId,
-      userId: input.userId,
-      status: SuggestionStatus.EXECUTING,
-    },
+    where: heldClaimWhere(claim),
     data: {
       status: SuggestionStatus.APPROVED,
       actedAt: new Date(),

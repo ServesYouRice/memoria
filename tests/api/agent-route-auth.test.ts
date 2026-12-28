@@ -559,7 +559,14 @@ describe("Agent Route Authentication Boundaries (IMP-059)", () => {
       }
     }
 
+    const claim = {
+      userId: "user-123",
+      suggestionId,
+      claimedAt: new Date("2026-01-01T00:00:00.000Z"),
+    };
+
     function execute() {
+      serviceCoreMocks.claimSuggestionForExecution.mockResolvedValue(claim);
       return actionsPost(
         createNextRequest("http://localhost/api/agent/v1/actions", {
           method: "POST",
@@ -674,10 +681,9 @@ describe("Agent Route Authentication Boundaries (IMP-059)", () => {
       const failed = await execute();
 
       expect(failed.status).toBe(500);
-      expect(serviceCoreMocks.releaseSuggestionClaim).toHaveBeenCalledWith({
-        userId: "user-123",
-        suggestionId,
-      });
+      expect(serviceCoreMocks.releaseSuggestionClaim).toHaveBeenCalledWith(
+        claim,
+      );
       expect(serviceCoreMocks.markSuggestionExecuted).not.toHaveBeenCalled();
 
       const retried = await execute();

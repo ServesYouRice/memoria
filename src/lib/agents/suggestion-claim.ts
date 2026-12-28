@@ -36,11 +36,24 @@ export function isInterruptedClaim(suggestion: {
   );
 }
 
-/** The claim a run holds: its suggestion and the moment it was taken. */
+/**
+ * The claim a run holds: its suggestion and the moment it was taken, which is
+ * the row's `actedAt`. That moment tells it from a later run's claim.
+ */
 export interface SuggestionClaim {
   userId: string;
   suggestionId: string;
-  claimedAt: Date;
+  claimedAt: Date | null;
+}
+
+/** Matches a suggestion only while this very claim holds it. */
+export function heldClaimWhere(claim: SuggestionClaim) {
+  return {
+    id: claim.suggestionId,
+    userId: claim.userId,
+    status: SuggestionStatus.EXECUTING,
+    actedAt: claim.claimedAt,
+  } satisfies Prisma.SuggestionWhereInput;
 }
 
 const CLAIM_KEY = "executionClaim";
@@ -84,25 +97,23 @@ export function interruptedRunMayHaveFinished(suggestion: {
 }
 
 /**
- * Renews a claim just before an effect that cannot be rolled back. Throws
+ * Renews a claim just before an effect that cannot be rolled back; `claim`
+ * then holds the new moment, so the run can still finish under it. Throws
  * when the claim was approved again, taken over or closed meanwhile.
  */
 export async function renewSuggestionClaim(
   client: Prisma.TransactionClient | PrismaClient,
   claim: SuggestionClaim,
 ) {
+  const renewedAt = new Date();
   const renewed = await client.suggestion.updateMany({
-    where: {
-      id: claim.suggestionId,
-      userId: claim.userId,
-      status: SuggestionStatus.EXECUTING,
-      actedAt: claim.claimedAt,
-    },
-    data: { actedAt: new Date() },
+    where: heldClaimWhere(claim),
+    data: { actedAt: renewedAt },
   });
   if (renewed.count !== 1) {
     throw new ConflictError("This suggestion is no longer being executed.");
   }
+  claim.claimedAt = renewedAt;
 }
 
 /**

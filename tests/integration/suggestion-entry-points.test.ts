@@ -43,7 +43,10 @@ vi.mock("@/lib/cache/redis-client", () => ({ getRedisClient: () => null }));
 
 import { POST as actionsPost } from "@/app/api/agent/v1/actions/route";
 import { executeMcpTool } from "@/lib/agents/mcp";
-import { approveSuggestion } from "@/lib/agents/service-core";
+import {
+  approveSuggestion,
+  claimSuggestionForExecution,
+} from "@/lib/agents/service-core";
 import { SUGGESTION_CLAIM_STALE_MS } from "@/lib/agents/suggestion-claim";
 import { ASK_COMMAND_SUGGESTION_KIND } from "@/lib/ai/ask-commands";
 import { prisma } from "@/lib/db";
@@ -220,6 +223,46 @@ const ageClaim = (id: string) =>
     data: { actedAt: new Date(Date.now() - SUGGESTION_CLAIM_STALE_MS - 1_000) },
   });
 
+/** A second run takes the suggestion while the first one stalls. */
+async function takeOver(ids: { userId: string; suggestionId: string }) {
+  await ageClaim(ids.suggestionId);
+  await approveSuggestion(ids);
+  await claimSuggestionForExecution(ids);
+}
+
+/** Runs `meanwhile` just before a webhook run would send. */
+function stallAt(meanwhile: () => Promise<unknown>) {
+  const create = prisma.agentAction.create.bind(prisma.agentAction);
+  return vi.spyOn(prisma.agentAction, "create").mockImplementationOnce((async (
+    args: never,
+  ) => {
+    await meanwhile();
+    return create(args);
+  }) as never);
+}
+
+describe("a run that stalled and fails late (PostgreSQL)", () => {
+  it.each(entryPoints)(
+    "leaves the claim of the run that took over, through %s",
+    async (_name, run) => {
+      const { ids } = await setup("INTERNAL_ORGANIZATION", createNote);
+      const stalled = vi
+        .spyOn(prisma, "$transaction")
+        .mockImplementationOnce((async () => {
+          await takeOver(ids);
+          throw new Error("the database went away");
+        }) as never);
+      try {
+        await expect(run(ids.suggestionId)).rejects.toThrow();
+        expect(stalled).toHaveBeenCalled();
+      } finally {
+        stalled.mockRestore();
+      }
+      expect(await statusOf(ids.suggestionId)).toBe("EXECUTING");
+    },
+  );
+});
+
 describe("a webhook that is tried again (PostgreSQL)", () => {
   it.each(entryPoints)(
     "carries the idempotency key of the first try, through %s",
@@ -243,14 +286,10 @@ describe("a webhook that is tried again (PostgreSQL)", () => {
       const { ids } = await setup("EXTERNAL_ACTION", sendWebhook);
       // The run stalls between its claim and the request; meanwhile the owner
       // approves the suggestion again.
-      const create = prisma.agentAction.create.bind(prisma.agentAction);
-      const stalled = vi
-        .spyOn(prisma.agentAction, "create")
-        .mockImplementationOnce((async (args: never) => {
-          await ageClaim(ids.suggestionId);
-          await approveSuggestion(ids);
-          return create(args);
-        }) as never);
+      const stalled = stallAt(async () => {
+        await ageClaim(ids.suggestionId);
+        await approveSuggestion(ids);
+      });
       try {
         await expect(run(ids.suggestionId)).rejects.toThrow();
       } finally {
@@ -259,6 +298,22 @@ describe("a webhook that is tried again (PostgreSQL)", () => {
 
       expect(state.deliver).not.toHaveBeenCalled();
       expect(await statusOf(ids.suggestionId)).toBe("APPROVED");
+    },
+  );
+
+  it.each(entryPoints)(
+    "is not sent while a second run holds the claim, through %s",
+    async (_name, run) => {
+      const { ids } = await setup("EXTERNAL_ACTION", sendWebhook);
+      const stalled = stallAt(() => takeOver(ids));
+      try {
+        await expect(run(ids.suggestionId)).rejects.toThrow();
+      } finally {
+        stalled.mockRestore();
+      }
+
+      expect(state.deliver).not.toHaveBeenCalled();
+      expect(await statusOf(ids.suggestionId)).toBe("EXECUTING");
     },
   );
 });

@@ -206,7 +206,7 @@ async function runClaimedSuggestion(
   } catch (error) {
     if (prepared.releaseOnFailure) {
       try {
-        await releaseSuggestionClaim(ids);
+        await releaseSuggestionClaim(claim);
       } catch (releaseError) {
         log.error(
           { err: releaseError, suggestionId: ids.suggestionId },
@@ -223,7 +223,7 @@ async function runClaimedSuggestion(
   }
 
   try {
-    await markSuggestionExecuted(ids);
+    await markSuggestionExecuted(claim);
   } catch (error) {
     // The write committed; releasing now would allow it to run twice.
     log.error(

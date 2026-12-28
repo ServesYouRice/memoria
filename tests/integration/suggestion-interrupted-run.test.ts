@@ -16,12 +16,17 @@ import {
   approveSuggestion,
   claimSuggestionForExecution,
   createCanvasItemWrite,
+  markSuggestionExecuted,
   normalizeAgentItemWriteData,
   rejectSuggestion,
+  releaseSuggestionClaim,
 } from "@/lib/agents/service-core";
 import { applyCanvasPiles } from "@/lib/agents/piles";
 import { archiveItems } from "@/lib/services/archive";
-import { SUGGESTION_CLAIM_STALE_MS } from "@/lib/agents/suggestion-claim";
+import {
+  renewSuggestionClaim,
+  SUGGESTION_CLAIM_STALE_MS,
+} from "@/lib/agents/suggestion-claim";
 
 afterAll(async () => {
   await prisma.$disconnect();
@@ -149,6 +154,29 @@ describe("an interrupted suggestion run (PostgreSQL)", () => {
       interrupted: true,
       mayHaveFinished: true,
     });
+  });
+
+  it("lets a run finish or give back only its own claim", async () => {
+    const { ids } = await setup();
+    const first = await claimLongAgo(ids);
+    await approveSuggestion(ids);
+    const second = await claimSuggestionForExecution(ids);
+
+    await releaseSuggestionClaim(first);
+    await markSuggestionExecuted(first);
+    await expect(renewSuggestionClaim(prisma, first)).rejects.toThrow();
+    expect(await statusOf(ids.suggestionId)).toBe("EXECUTING");
+
+    await releaseSuggestionClaim(second);
+    expect(await statusOf(ids.suggestionId)).toBe("APPROVED");
+  });
+
+  it("lets a run finish under the claim it renewed", async () => {
+    const { ids } = await setup();
+    const claim = await claimLongAgo(ids);
+    await renewSuggestionClaim(prisma, claim);
+    await markSuggestionExecuted(claim);
+    expect(await statusOf(ids.suggestionId)).toBe("EXECUTED");
   });
 
   it("does not vouch for a webhook, which may have arrived", async () => {

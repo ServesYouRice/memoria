@@ -469,7 +469,7 @@ async function executeApprovedSuggestion(
     if (releaseOnFailure) {
       // Internal writes are one transaction, so a throw means it rolled back.
       try {
-        await releaseSuggestionClaim(ids);
+        await releaseSuggestionClaim(claim);
       } catch (releaseError) {
         log.error(
           { err: releaseError, suggestionId },
@@ -486,7 +486,7 @@ async function executeApprovedSuggestion(
   }
 
   try {
-    await markSuggestionExecuted(ids);
+    await markSuggestionExecuted(claim);
   } catch (error) {
     // The write committed; releasing now would allow it to run twice.
     log.error(

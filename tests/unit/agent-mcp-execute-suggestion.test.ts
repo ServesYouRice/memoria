@@ -47,6 +47,11 @@ const canvasId = "ccanvas000000000000000001";
 const otherCanvasId = "ccanvas000000000000000002";
 const suggestionId = "csugg00000000000000000001";
 const itemId = "citem000000000000000000001";
+const claim = {
+  userId: "user-123",
+  suggestionId,
+  claimedAt: new Date("2026-01-01T00:00:00.000Z"),
+};
 
 function profile(overrides?: {
   allowedCanvasIds?: string[];
@@ -120,6 +125,7 @@ function arrange(payload: Record<string, unknown>, status = "APPROVED") {
   mocks.requireScopedKnowledgeEntity.mockImplementation(
     async (_ctx: unknown, id: string) => ({ id, canvasIds: [canvasId] }),
   );
+  mocks.claimSuggestionForExecution.mockResolvedValue(claim);
   for (const mock of Object.values(writeMocks)) {
     mock.mockResolvedValue({ ok: true });
   }
@@ -231,10 +237,7 @@ describe("MCP execution of owner-approved suggestions (IMP-068)", () => {
     );
 
     await expect(execute(profile())).rejects.toThrow("Canvas is full");
-    expect(mocks.releaseSuggestionClaim).toHaveBeenCalledWith({
-      userId: "user-123",
-      suggestionId,
-    });
+    expect(mocks.releaseSuggestionClaim).toHaveBeenCalledWith(claim);
     expect(mocks.markSuggestionExecuted).not.toHaveBeenCalled();
 
     await expect(execute(profile())).resolves.toBeDefined();

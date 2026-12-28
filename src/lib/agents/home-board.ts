@@ -665,7 +665,7 @@ async function closeStale(itemId: string, suggestionId: string | null) {
 async function recordCommittedMove(input: {
   userId: string;
   row: { itemId: string; targetCanvasId: string; createdAt: Date };
-  suggestion: { id: string; status: SuggestionStatus };
+  suggestion: { id: string; status: SuggestionStatus; actedAt: Date | null };
   automatic?: boolean;
 }) {
   const record = await defaultPrisma.changeRecord.findFirst({
@@ -690,6 +690,7 @@ async function recordCommittedMove(input: {
     await markSuggestionExecuted({
       userId: input.userId,
       suggestionId: input.suggestion.id,
+      claimedAt: input.suggestion.actedAt,
     });
   }
   await defaultPrisma.homeBoardSuggestion.updateMany({
@@ -770,11 +771,12 @@ export async function acceptHomeBoardSuggestion(input: {
     await releaseSuggestionClaim({
       userId: input.userId,
       suggestionId: suggestion.id,
+      claimedAt: suggestion.actedAt,
     });
   } else if (suggestion.status !== SuggestionStatus.APPROVED) {
     return dropStale();
   }
-  await claimSuggestionForExecution({
+  const claim = await claimSuggestionForExecution({
     userId: input.userId,
     suggestionId: suggestion.id,
   });
@@ -836,10 +838,7 @@ export async function acceptHomeBoardSuggestion(input: {
     ) {
       await closeStale(row.itemId, suggestion.id);
     } else {
-      await releaseSuggestionClaim({
-        userId: input.userId,
-        suggestionId: suggestion.id,
-      });
+      await releaseSuggestionClaim(claim);
     }
     throw error;
   }
