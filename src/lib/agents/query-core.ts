@@ -1,4 +1,5 @@
 import { loadItemLinks } from "@/lib/canvas/arrow-links";
+import { isInterruptedClaim } from "@/lib/agents/suggestion-claim";
 import {
   ChangeSetStatus,
   Prisma,
@@ -650,7 +651,11 @@ export async function listScopedActionTimeline(
       ...changeSet,
       changeRecordCount: _count.changeRecords,
     })),
-    suggestions,
+    suggestions: suggestions.map((suggestion) => ({
+      ...suggestion,
+      // The run died, or a webhook failed: the owner may approve it again.
+      interrupted: isInterruptedClaim(suggestion),
+    })),
   };
   if (!paged) return timeline;
   return {

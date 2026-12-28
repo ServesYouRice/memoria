@@ -172,4 +172,33 @@ describe("AgentControlCenter actionable lists", () => {
     ).toBeTruthy();
     expect(screen.queryByText("resolved suggestion 0")).toBeNull();
   });
+
+  it("offers an interrupted run again and leaves a running one alone", async () => {
+    openSuggestions = [
+      {
+        ...suggestion("cut", "EXECUTING", "call the other service"),
+        kind: "EXTERNAL_ACTION",
+        interrupted: true,
+      } as (typeof openSuggestions)[number],
+      suggestion("busy", "EXECUTING", "still running"),
+    ];
+    renderCenter();
+
+    expect(await screen.findByText("interrupted")).toBeTruthy();
+    expect(
+      screen.getByText(/may still have reached the other service/),
+    ).toBeTruthy();
+    const button = (name: string, index: number) =>
+      screen.getAllByRole("button", { name })[index] as HTMLButtonElement;
+    expect(button("Approve", 0).disabled).toBe(false);
+    expect(button("Reject", 0).disabled).toBe(false);
+    expect(button("Execute", 0).disabled).toBe(true);
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Load more suggestions" }),
+    );
+    expect(await screen.findByText("still running")).toBeTruthy();
+    expect(button("Approve", 1).disabled).toBe(true);
+    expect(button("Reject", 1).disabled).toBe(true);
+  });
 });

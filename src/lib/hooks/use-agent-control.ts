@@ -121,6 +121,8 @@ export interface SuggestionRecord {
   status: string;
   summary: string;
   payload: Record<string, unknown>;
+  /** Its run stopped before it finished; the owner may approve it again. */
+  interrupted?: boolean;
   expiresAt: string;
   actedAt: string | null;
   createdAt: string;

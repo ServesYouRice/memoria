@@ -522,6 +522,7 @@ export const POST = withApiHandler(async (request: NextRequest) => {
       agentProfileId: agentProfile.id,
       integrationAccountId: context.integrationAccountId,
       modelCredentialId: agentProfile.defaultModelCredentialId,
+      claimedSuggestionId: suggestion.id,
     };
 
     const payload = suggestion.payload as Record<string, unknown>;

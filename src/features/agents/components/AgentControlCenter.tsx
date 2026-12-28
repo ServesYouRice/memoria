@@ -97,7 +97,7 @@ function SectionError({
 }
 
 const PAGE_SIZE = 12;
-const ACTIONABLE_SUGGESTION_STATUSES = ["OPEN", "APPROVED"];
+const ACTIONABLE_SUGGESTION_STATUSES = ["OPEN", "APPROVED", "EXECUTING"];
 
 /** Pages can overlap after a refetch; keep the first copy of each record. */
 function uniqueById<T extends { id: string }>(records: T[]) {
@@ -607,9 +607,17 @@ export function AgentControlCenter() {
                         }}
                       >
                         <Chip
-                          label={suggestion.status.toLowerCase()}
+                          label={
+                            suggestion.interrupted
+                              ? "interrupted"
+                              : suggestion.status.toLowerCase()
+                          }
                           size="small"
-                          color={getSuggestionColor(suggestion.status)}
+                          color={
+                            suggestion.interrupted
+                              ? "error"
+                              : getSuggestionColor(suggestion.status)
+                          }
                           variant="outlined"
                         />
                         <Chip
@@ -649,13 +657,21 @@ export function AgentControlCenter() {
                           suggestion.agentProfileId
                         : "system/user"}
                     </Typography>
+                    {suggestion.interrupted && (
+                      <Alert severity="warning">
+                        {suggestion.kind === "EXTERNAL_ACTION"
+                          ? "This run did not finish. The request may still have reached the other service: check there before you approve it again, or reject it."
+                          : "This run stopped before it finished. Approve it to try again, or reject it."}
+                      </Alert>
+                    )}
                     <Stack direction={{ xs: "column", sm: "row" }} spacing={1}>
                       <Button
                         size="small"
                         variant="outlined"
                         startIcon={<CheckCircleOutlineIcon />}
                         disabled={
-                          suggestion.status !== "OPEN" ||
+                          (suggestion.status !== "OPEN" &&
+                            !suggestion.interrupted) ||
                           approveSuggestion.isPending
                         }
                         onClick={() =>
@@ -674,7 +690,8 @@ export function AgentControlCenter() {
                         color="inherit"
                         startIcon={<CloseIcon />}
                         disabled={
-                          !["OPEN", "APPROVED"].includes(suggestion.status) ||
+                          (!["OPEN", "APPROVED"].includes(suggestion.status) &&
+                            !suggestion.interrupted) ||
                           rejectSuggestion.isPending
                         }
                         onClick={() =>
