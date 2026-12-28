@@ -24,6 +24,7 @@ vi.mock("@/lib/uploads/private-storage", () => ({
 vi.mock("@/lib/db", () => ({
   prisma: {
     $transaction: db.transaction,
+    $executeRaw: db.executeRaw,
     accountExport: {
       findFirst: db.findFirst,
       findMany: db.findMany,
@@ -112,7 +113,11 @@ describe("background account export routes", () => {
     );
 
     expect(response.status).toBe(202);
-    expect(db.executeRaw).toHaveBeenCalledTimes(1);
+    // The lock comes first, then the sweep of exports whose worker died.
+    expect(db.executeRaw).toHaveBeenCalledTimes(2);
+    expect(db.executeRaw.mock.calls[0]![0].join("?")).toContain(
+      "pg_advisory_xact_lock",
+    );
     expect(db.create).toHaveBeenCalledWith({
       data: expect.objectContaining({
         userId,

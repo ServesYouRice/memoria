@@ -5,6 +5,7 @@ import { prisma } from "@/lib/db";
 import { requireAuth } from "@/lib/api/auth";
 import { withApiHandler } from "@/lib/api/route-handler";
 import { NotFoundError } from "@/lib/errors";
+import { failAbandonedAccountExports } from "@/lib/account-export/abandoned";
 import { accountExportResponse } from "@/lib/account-export/response";
 import { enqueueOutboxJob } from "@/lib/outbox/enqueue";
 
@@ -14,6 +15,7 @@ type Context = { params: Promise<{ exportId: string }> };
 export const GET = withApiHandler(async (_request, context: Context) => {
   const { userId } = await requireAuth();
   const { exportId } = paramsSchema.parse(await context.params);
+  await failAbandonedAccountExports(prisma, userId);
   const exportRecord = await prisma.accountExport.findFirst({
     where: { id: exportId, userId },
   });

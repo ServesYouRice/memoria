@@ -8,10 +8,12 @@ import {
   ACCOUNT_EXPORT_FORMAT_VERSION,
   ACCOUNT_EXPORT_RETENTION_MS,
 } from "@/lib/account-export/constants";
+import { failAbandonedAccountExports } from "@/lib/account-export/abandoned";
 import { accountExportResponse } from "@/lib/account-export/response";
 
 export const GET = withApiHandler(async () => {
   const { userId } = await requireAuth();
+  await failAbandonedAccountExports(prisma, userId);
   const exports = await prisma.accountExport.findMany({
     where: { userId },
     orderBy: { createdAt: "desc" },
@@ -29,6 +31,7 @@ export const POST = withApiHandler(async () => {
     await tx.$executeRaw`
       SELECT pg_advisory_xact_lock(hashtextextended(${userId}, 0))
     `;
+    await failAbandonedAccountExports(tx, userId);
     const active = await tx.accountExport.findFirst({
       where: {
         userId,
