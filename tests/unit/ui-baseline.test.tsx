@@ -8,7 +8,10 @@
  */
 
 import React from "react";
-import { renderToStaticMarkup } from "react-dom/server";
+import { act } from "react";
+import { hydrateRoot } from "react-dom/client";
+import { renderToStaticMarkup, renderToString } from "react-dom/server";
+import { useColorScheme } from "@mui/material/styles";
 import { render, screen, cleanup } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -112,6 +115,45 @@ describe("theme reconciliation", () => {
 
     expect(screen.getByTestId("mode").textContent).toBe("dark");
     expect(document.documentElement.getAttribute("data-theme")).toBe("dark");
+  });
+
+  it("takes over the server's HTML without changing a context above the page", async () => {
+    // A context that changes while a page streams in makes React throw that
+    // part of the server's HTML away and render it a second time (IMP-119).
+    const contexts = new Set<unknown>();
+    function ContextProbe() {
+      contexts.add(useColorScheme().mode);
+      return null;
+    }
+    const modes: string[] = [];
+    function ModeProbe() {
+      const { mode } = useThemeMode();
+      modes.push(mode);
+      return <span data-testid="mode">{mode}</span>;
+    }
+    const tree = (
+      <ThemeModeProvider>
+        <ContextProbe />
+        <ModeProbe />
+      </ThemeModeProvider>
+    );
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    container.innerHTML = renderToString(tree);
+    contexts.clear();
+    modes.length = 0;
+    window.localStorage.setItem(THEME_STORAGE_KEY, "dark");
+
+    const onRecoverableError = vi.fn();
+    const root = await act(async () =>
+      hydrateRoot(container, tree, { onRecoverableError }),
+    );
+
+    expect(modes[0]).toBe(DEFAULT_THEME_MODE);
+    expect(modes.at(-1)).toBe("dark");
+    expect([...contexts]).toEqual(["dark"]);
+    expect(onRecoverableError).not.toHaveBeenCalled();
+    act(() => root.unmount());
   });
 
   it("ships an init script that cannot throw on blocked storage", () => {

@@ -13,7 +13,13 @@
 
 "use client";
 
-import React, { createContext, useCallback, useContext, useMemo } from "react";
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useMemo,
+  useSyncExternalStore,
+} from "react";
 import { type PaletteMode } from "@mui/material";
 import {
   ThemeProvider as MuiThemeProvider,
@@ -32,12 +38,29 @@ const ThemeContext = createContext<ThemeContextType>({
   toggleTheme: () => {},
 });
 
+const neverChanges = () => () => {};
+
+/** False on the server and while React takes over its HTML, true after that. */
+function useHydrated() {
+  return useSyncExternalStore(
+    neverChanges,
+    () => true,
+    () => false,
+  );
+}
+
+/**
+ * The provider knows the mode from the first render in the browser; the server
+ * does not. So each reader starts from the server's default and corrects itself
+ * once it is hydrated.
+ */
 export function useThemeMode() {
   const context = useContext(ThemeContext);
   if (!context) {
     throw new Error("useThemeMode must be used within ThemeModeProvider");
   }
-  return context;
+  const hydrated = useHydrated();
+  return hydrated ? context : { ...context, mode: DEFAULT_THEME_MODE };
 }
 
 interface ThemeModeProviderProps {
@@ -70,13 +93,21 @@ export function ThemeModeProvider({ children }: ThemeModeProviderProps) {
 // changes only the `data-theme` attribute, never the rendered class names.
 const appTheme = createAppTheme();
 
-/** MUI theme (both schemes) plus the app's light/dark mode context. */
+/**
+ * MUI theme (both schemes) plus the app's light/dark mode context.
+ *
+ * `noSsr`: without it MUI reports the mode in a second render, right after the
+ * first. A context that changes above a part of the page still streaming in
+ * makes React drop the server's HTML for that part and render it again, so for
+ * a moment every field there was in the document twice (IMP-119).
+ */
 export function AppThemeProvider({ children }: ThemeModeProviderProps) {
   return (
     <MuiThemeProvider
       theme={appTheme}
       modeStorageKey={THEME_STORAGE_KEY}
       defaultMode="system"
+      noSsr
     >
       <ThemeModeProvider>{children}</ThemeModeProvider>
     </MuiThemeProvider>
