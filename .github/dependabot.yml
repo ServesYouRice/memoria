@@ -21,10 +21,16 @@ updates:
       # eslint 10: eslint-plugin-react 7.37 calls `context.getFilename()`,
       # removed in eslint 10, and throws while loading `react/display-name`.
       #
+      # prisma 8: the package now holds a new command-line tool for a different
+      # client. @prisma/client and @prisma/adapter-pg have no version 8, and
+      # the three must keep the same version.
+      #
       # Drop each entry once its ecosystem has caught up.
       - dependency-name: typescript
         update-types: ["version-update:semver-major"]
       - dependency-name: eslint
+        update-types: ["version-update:semver-major"]
+      - dependency-name: prisma
         update-types: ["version-update:semver-major"]
   - package-ecosystem: github-actions
     directory: /
