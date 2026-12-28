@@ -6,6 +6,7 @@ const auth = vi.hoisted(() => ({ requireAuth: vi.fn() }));
 const db = vi.hoisted(() => ({
   transaction: vi.fn(),
   executeRaw: vi.fn(),
+  queryRaw: vi.fn(),
   findFirst: vi.fn(),
   findMany: vi.fn(),
   create: vi.fn(),
@@ -24,7 +25,6 @@ vi.mock("@/lib/uploads/private-storage", () => ({
 vi.mock("@/lib/db", () => ({
   prisma: {
     $transaction: db.transaction,
-    $executeRaw: db.executeRaw,
     accountExport: {
       findFirst: db.findFirst,
       findMany: db.findMany,
@@ -86,11 +86,13 @@ describe("background account export routes", () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(now);
     vi.clearAllMocks();
+    db.queryRaw.mockResolvedValue([]);
     auth.requireAuth.mockResolvedValue({ userId, email: "owner@example.com" });
     db.transaction.mockImplementation(
       async (callback: (tx: unknown) => unknown) =>
         callback({
           $executeRaw: db.executeRaw,
+          $queryRaw: db.queryRaw,
           accountExport: {
             findFirst: db.findFirst,
             create: db.create,
@@ -114,7 +116,11 @@ describe("background account export routes", () => {
 
     expect(response.status).toBe(202);
     // The lock comes first, then the sweep of exports whose worker died.
-    expect(db.executeRaw).toHaveBeenCalledTimes(2);
+    expect(db.executeRaw).toHaveBeenCalledTimes(1);
+    expect(db.queryRaw).toHaveBeenCalledTimes(1);
+    expect(db.executeRaw.mock.invocationCallOrder[0]).toBeLessThan(
+      db.queryRaw.mock.invocationCallOrder[0]!,
+    );
     expect(db.executeRaw.mock.calls[0]![0].join("?")).toContain(
       "pg_advisory_xact_lock",
     );
@@ -220,7 +226,10 @@ describe("background account export routes", () => {
       }),
     );
     db.update.mockResolvedValue(
-      record({ status: AccountExportStatus.CANCELLED }),
+      record({
+        status: AccountExportStatus.CANCELLED,
+        storageKey: `account-exports/${userId}/${exportId}.jsonl.gz`,
+      }),
     );
 
     const response = await cancelDelete(

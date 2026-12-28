@@ -8,12 +8,16 @@ import {
   ACCOUNT_EXPORT_FORMAT_VERSION,
   ACCOUNT_EXPORT_RETENTION_MS,
 } from "@/lib/account-export/constants";
-import { failAbandonedAccountExports } from "@/lib/account-export/abandoned";
+import {
+  closeAbandonedAccountExports,
+  failAbandonedAccountExports,
+} from "@/lib/account-export/abandoned";
+import { buildJobDedupeKey } from "@/lib/account-export/attempt-files";
 import { accountExportResponse } from "@/lib/account-export/response";
 
 export const GET = withApiHandler(async () => {
   const { userId } = await requireAuth();
-  await failAbandonedAccountExports(prisma, userId);
+  await closeAbandonedAccountExports(prisma, userId);
   const exports = await prisma.accountExport.findMany({
     where: { userId },
     orderBy: { createdAt: "desc" },
@@ -54,7 +58,7 @@ export const POST = withApiHandler(async () => {
     });
     await enqueueOutboxJob(tx, {
       type: "account-export.build",
-      dedupeKey: `account-export.build:${created.id}`,
+      dedupeKey: buildJobDedupeKey(created.id),
       payload: { exportId: created.id },
       maxAttempts: 3,
     });

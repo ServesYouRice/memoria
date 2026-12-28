@@ -29,8 +29,9 @@ import {
   ACCOUNT_EXPORT_SNAPSHOT_CHARS,
   ACCOUNT_EXPORT_SCOPES,
   accountExportBudgets,
-  accountExportTimeoutMs,
+  accountExportStaleWindowMs,
 } from "./constants";
+import { attemptStorageKey, enqueueAttemptFileDeletion } from "./attempt-files";
 
 const buildPayloadSchema = z.object({ exportId: z.string().cuid() }).strict();
 const deletePayloadSchema = z
@@ -720,7 +721,7 @@ export function createAccountExportBuildHandler(
     // rather than acknowledging it (which would strand the export RUNNING).
     // The window (2x the handler deadline, at least 60s) outlasts any
     // earlier delivery's handler.
-    const staleWindowMs = Math.max(accountExportTimeoutMs() * 2, 60_000);
+    const staleWindowMs = accountExportStaleWindowMs();
     const staleBefore = new Date(Date.now() - staleWindowMs);
     if (
       exportRecord.status === AccountExportStatus.RUNNING &&
@@ -765,7 +766,7 @@ export function createAccountExportBuildHandler(
     // Each delivery gets an isolated key. If a stale worker eventually wakes
     // after a takeover, its losing object can be deleted without touching the
     // archive installed by the winning transaction.
-    const storageKey = `account-exports/${exportRecord.userId}/${exportId}/${job.id}-${job.attempts}.jsonl.gz`;
+    const storageKey = attemptStorageKey(exportRecord, job.id, job.attempts);
     let storageAttempted = false;
     try {
       const result = await buildArchive(prisma, {
@@ -836,6 +837,13 @@ export function createAccountExportBuildHandler(
             storageKey,
           },
         });
+        // An earlier attempt that died may have left its archive.
+        await enqueueAttemptFileDeletion(tx, {
+          accountExport: exportRecord,
+          job,
+          reason: "closed",
+          keepStorageKey: storageKey,
+        });
         return { installed: true as const };
       });
       if (!installation.installed) {
@@ -898,22 +906,31 @@ export function createAccountExportBuildHandler(
       // A cancellation, a newer attempt or its completion wins over this
       // attempt's late failure (startedAt is TIMESTAMP(3), so the Date
       // round-trips exactly).
-      await prisma.accountExport.updateMany({
-        where: {
-          id: exportId,
-          status: AccountExportStatus.RUNNING,
-          startedAt: attemptStartedAt,
-          cancelRequestedAt: null,
-        },
-        data: {
-          status: terminal
-            ? AccountExportStatus.FAILED
-            : AccountExportStatus.QUEUED,
-          lastError:
-            error instanceof Error
-              ? error.message.slice(0, 500)
-              : "Account export failed",
-        },
+      await prisma.$transaction(async (tx) => {
+        const failed = await tx.accountExport.updateMany({
+          where: {
+            id: exportId,
+            status: AccountExportStatus.RUNNING,
+            startedAt: attemptStartedAt,
+            cancelRequestedAt: null,
+          },
+          data: {
+            status: terminal
+              ? AccountExportStatus.FAILED
+              : AccountExportStatus.QUEUED,
+            lastError:
+              error instanceof Error
+                ? error.message.slice(0, 500)
+                : "Account export failed",
+          },
+        });
+        if (terminal && failed.count === 1) {
+          await enqueueAttemptFileDeletion(tx, {
+            accountExport: exportRecord,
+            job,
+            reason: "closed",
+          });
+        }
       });
       incrementOperationalCounter("account_exports_failed_total");
       // A size limit is an expected terminal outcome for this user request;
