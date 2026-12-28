@@ -14,7 +14,7 @@ export const ANTHROPIC_API_VERSION = "2023-06-01";
 // Claude 5-generation models think by default, reject sampling parameters and
 // take an effort level instead. Built-in AI tasks are short, so ask for little
 // thinking and keep the reserved output budget for the answer.
-const CLAUDE_EFFORT_MODEL = /^claude-(opus|sonnet|haiku|fable)-5/i;
+const CLAUDE_5_MODEL = /^claude-(opus|sonnet|haiku|fable|mythos)-5/i;
 
 // They think whenever a request does not say otherwise, and thinking comes out
 // of the same limit as the answer. Turning it off costs the user least; how
@@ -34,7 +34,6 @@ const THINKING_OFF: [RegExp, { type: string }][] = [
     { type: "between_tools" },
   ],
 ];
-const CLAUDE_THINKING_MODEL = /^claude-(opus|sonnet|haiku|fable|mythos)-5/i;
 
 function thinkingOff(model: string) {
   return THINKING_OFF.find(([pattern]) => pattern.test(model))?.[1];
@@ -98,7 +97,7 @@ function postMessages(
   body: Record<string, unknown>,
   signal?: AbortSignal,
 ) {
-  if (CLAUDE_EFFORT_MODEL.test(config.model)) {
+  if (CLAUDE_5_MODEL.test(config.model)) {
     body.output_config = { effort: "low" };
   }
   const thinking = thinkingOff(config.model);
@@ -129,8 +128,7 @@ export const anthropicAdapter: AiProviderAdapter = {
     embeddings: false,
   },
   // Every other one of this generation refuses to be told, or is not known.
-  alwaysThinks: (model) =>
-    CLAUDE_THINKING_MODEL.test(model) && !thinkingOff(model),
+  alwaysThinks: (model) => CLAUDE_5_MODEL.test(model) && !thinkingOff(model),
   async generateText(config, request) {
     // `temperature` is deliberately not sent: current Claude models reject
     // non-default sampling parameters.

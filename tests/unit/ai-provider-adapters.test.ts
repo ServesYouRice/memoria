@@ -294,6 +294,20 @@ describe("anthropicAdapter", () => {
     });
   });
 
+  it.each([
+    "claude-haiku-5-5",
+    "claude-sonnet-5",
+    "claude-opus-5-6",
+    "claude-fable-5-2",
+    "claude-mythos-5-2",
+  ])("asks %s for little effort", async (model) => {
+    const fetchMock = mockFetch(
+      jsonResponse({ content: [{ type: "text", text: "ok" }] }),
+    );
+    await anthropicAdapter.generateText({ ...config, model }, request);
+    expect(lastCall(fetchMock).body.output_config).toEqual({ effort: "low" });
+  });
+
   it("does not send an effort level to models that predate it", async () => {
     const fetchMock = mockFetch(
       jsonResponse({ content: [{ type: "text", text: "ok" }] }),
@@ -612,6 +626,7 @@ describe("alwaysThinks", () => {
     ["claude-opus-5-5", true],
     ["claude-sonnet-5-6", true],
     ["claude-fable-5-2", true],
+    ["claude-mythos-5-2", true],
     ["claude-haiku-5-5", false],
     ["claude-opus-5", false],
     ["claude-sonnet-5-5", false],
