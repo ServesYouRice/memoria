@@ -129,16 +129,23 @@ async function leaveArchive(exportId: string, attempt: number) {
   return { path, write };
 }
 
-/** Runs the deletions queued for an export that are due at `at`. */
+/** Runs the deletions queued for an export that are due at `at`, each once. */
 async function runDeletions(exportId: string, at = new Date()) {
   const jobs = await prisma.outboxJob.findMany({
     where: {
       type: "account-export.delete",
+      status: "PENDING",
       nextRunAt: { lte: at },
       payload: { path: ["storageKey"], string_contains: exportId },
     },
   });
-  for (const job of jobs) await createAccountExportDeleteHandler(prisma)(job);
+  for (const job of jobs) {
+    await createAccountExportDeleteHandler(prisma)(job);
+    await prisma.outboxJob.update({
+      where: { id: job.id },
+      data: { status: "COMPLETED", completedAt: new Date() },
+    });
+  }
   return jobs.length;
 }
 
