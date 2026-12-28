@@ -92,6 +92,7 @@ import {
   assertAgentMayRevertChangeSet,
   assertChangeSetWithinCanvasScope,
 } from "@/lib/agents/service-core";
+import type { SuggestionClaim } from "@/lib/agents/suggestion-claim";
 import { requireExternalWebhookExecution } from "@/lib/agents/external-delivery-policy";
 import { createLogger } from "@/lib/logger";
 import { agentNotesBlock } from "@/lib/agents/workspace-notes";
@@ -318,7 +319,7 @@ async function executeApprovedSuggestion(
   // Owner approval is the authority for internal-organization kinds: the
   // proposing agent needs its propose rung and canvas scope, not a
   // direct-write rung. External webhooks below still require rung 8.
-  let run: () => Promise<unknown>;
+  let run: (claim: SuggestionClaim) => Promise<unknown>;
   let releaseOnFailure = true;
 
   if (payloadKind === "canvas-item-create") {
@@ -438,9 +439,10 @@ async function executeApprovedSuggestion(
     // A failed webhook may already have reached the receiver; releasing it
     // for a retry could repeat the external effect, so it stays claimed.
     releaseOnFailure = false;
-    run = () =>
+    run = (claim) =>
       executeExternalWebhook({
         actor,
+        claim,
         integrationAccountId,
         summary: suggestion.summary,
         request: payload.request,
@@ -458,11 +460,11 @@ async function executeApprovedSuggestion(
   }
 
   const ids = { userId: context.userId, suggestionId };
-  await claimSuggestionForExecution(ids);
+  const claim = await claimSuggestionForExecution(ids);
 
   let result: unknown;
   try {
-    result = await run();
+    result = await run(claim);
   } catch (error) {
     if (releaseOnFailure) {
       // Internal writes are one transaction, so a throw means it rolled back.

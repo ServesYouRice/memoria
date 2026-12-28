@@ -1,4 +1,5 @@
 import {
+  SuggestionKind,
   SuggestionStatus,
   type Prisma,
   type PrismaClient,
@@ -35,9 +36,78 @@ export function isInterruptedClaim(suggestion: {
   );
 }
 
+/** The claim a run holds: its suggestion and the moment it was taken. */
+export interface SuggestionClaim {
+  userId: string;
+  suggestionId: string;
+  claimedAt: Date;
+}
+
+const CLAIM_KEY = "executionClaim";
+
+function payloadObject(payload: unknown): Record<string, unknown> | null {
+  return payload && typeof payload === "object" && !Array.isArray(payload)
+    ? (payload as Record<string, unknown>)
+    : null;
+}
+
+/**
+ * The payload with the claim's own time in it. It says that this run marks
+ * the suggestion EXECUTED in its write's transaction. A release that does not
+ * leaves no mark, or an older one that no longer equals `actedAt`.
+ */
+export function payloadWithClaim(payload: unknown, claimedAt: Date) {
+  const object = payloadObject(payload);
+  if (!object) return undefined;
+  return {
+    ...object,
+    [CLAIM_KEY]: claimedAt.toISOString(),
+  } as Prisma.InputJsonObject;
+}
+
+/**
+ * Whether an interrupted run may already have done its work: a webhook may
+ * have arrived, and a claim without its own mark may have been written by a
+ * release that marked the suggestion only after the write had committed.
+ */
+export function interruptedRunMayHaveFinished(suggestion: {
+  kind: SuggestionKind;
+  payload: unknown;
+  actedAt: Date | null;
+}) {
+  return (
+    suggestion.kind === SuggestionKind.EXTERNAL_ACTION ||
+    !suggestion.actedAt ||
+    payloadObject(suggestion.payload)?.[CLAIM_KEY] !==
+      suggestion.actedAt.toISOString()
+  );
+}
+
+/**
+ * Renews a claim just before an effect that cannot be rolled back. Throws
+ * when the claim was approved again, taken over or closed meanwhile.
+ */
+export async function renewSuggestionClaim(
+  client: Prisma.TransactionClient | PrismaClient,
+  claim: SuggestionClaim,
+) {
+  const renewed = await client.suggestion.updateMany({
+    where: {
+      id: claim.suggestionId,
+      userId: claim.userId,
+      status: SuggestionStatus.EXECUTING,
+      actedAt: claim.claimedAt,
+    },
+    data: { actedAt: new Date() },
+  });
+  if (renewed.count !== 1) {
+    throw new ConflictError("This suggestion is no longer being executed.");
+  }
+}
+
 /**
  * Marks the suggestion an actor is running EXECUTED inside the write's own
- * transaction, so a claim left EXECUTING by a crash always means that nothing
+ * transaction, so a marked claim left EXECUTING by a crash means that nothing
  * was written and it is safe to run again. Throws, which rolls the write
  * back, when the claim was taken over or closed meanwhile.
  */

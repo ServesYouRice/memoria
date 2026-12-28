@@ -123,6 +123,8 @@ export interface SuggestionRecord {
   payload: Record<string, unknown>;
   /** Its run stopped before it finished; the owner may approve it again. */
   interrupted?: boolean;
+  /** That run may have done its work all the same. */
+  mayHaveFinished?: boolean;
   expiresAt: string;
   actedAt: string | null;
   createdAt: string;

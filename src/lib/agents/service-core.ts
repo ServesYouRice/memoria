@@ -41,6 +41,8 @@ import {
   completeClaimedSuggestionTx,
   interruptedClaimWhere,
   isInterruptedClaim,
+  payloadWithClaim,
+  type SuggestionClaim,
 } from "@/lib/agents/suggestion-claim";
 import { requirePollsEnabled } from "@/lib/polls/availability";
 
@@ -1252,7 +1254,12 @@ export async function releaseSuggestionClaim(input: {
 export async function claimSuggestionForExecution(input: {
   userId: string;
   suggestionId: string;
-}) {
+}): Promise<SuggestionClaim> {
+  const stored = await prisma.suggestion.findFirst({
+    where: { id: input.suggestionId, userId: input.userId },
+    select: { payload: true },
+  });
+  const claimedAt = new Date();
   const claimed = await prisma.suggestion.updateMany({
     where: {
       id: input.suggestionId,
@@ -1262,7 +1269,8 @@ export async function claimSuggestionForExecution(input: {
     },
     data: {
       status: SuggestionStatus.EXECUTING,
-      actedAt: new Date(),
+      actedAt: claimedAt,
+      payload: payloadWithClaim(stored?.payload, claimedAt),
     },
   });
 
@@ -1271,6 +1279,7 @@ export async function claimSuggestionForExecution(input: {
       "Suggestion is expired, already executing, or already executed.",
     );
   }
+  return { ...input, claimedAt };
 }
 
 export { executeExternalWebhook } from "@/lib/agents/external-webhook-service";

@@ -54,6 +54,7 @@ import {
   knowledgeRelationSuggestionPayloadSchema,
 } from "@/lib/agents/knowledge-schemas";
 import { ForbiddenError, NotFoundError, BadRequestError } from "@/lib/errors";
+import type { SuggestionClaim } from "@/lib/agents/suggestion-claim";
 import { requireExternalWebhookExecution } from "@/lib/agents/external-delivery-policy";
 import {
   assertSuggestionKindMatchesPayload,
@@ -179,7 +180,7 @@ async function getOwnedSuggestion(userId: string, suggestionId: string) {
 
 interface PreparedSuggestionRun {
   /** The suggestion's write; it runs only after the claim succeeds. */
-  run: () => Promise<unknown>;
+  run: (claim: SuggestionClaim) => Promise<unknown>;
   /**
    * Whether a failed run may return the suggestion to APPROVED. True for
    * internal writes, which roll back as one transaction when they throw.
@@ -197,11 +198,11 @@ async function runClaimedSuggestion(
   ids: { userId: string; suggestionId: string },
   prepared: PreparedSuggestionRun,
 ) {
-  await claimSuggestionForExecution(ids);
+  const claim = await claimSuggestionForExecution(ids);
 
   let result: unknown;
   try {
-    result = await prepared.run();
+    result = await prepared.run(claim);
   } catch (error) {
     if (prepared.releaseOnFailure) {
       try {
@@ -715,9 +716,10 @@ export const POST = withApiHandler(async (request: NextRequest) => {
       // it for a retry could repeat the external effect, so it stays claimed.
       prepared = {
         releaseOnFailure: false,
-        run: () =>
+        run: (claim) =>
           executeExternalWebhook({
             actor,
+            claim,
             integrationAccountId: parsed.integrationAccountId,
             summary: suggestion.summary,
             request: parsed.request,

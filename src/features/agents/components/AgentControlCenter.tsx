@@ -63,6 +63,32 @@ function getChangeSetColor(status: ChangeSetRecord["status"]) {
   }
 }
 
+function hasExpired(suggestion: SuggestionRecord) {
+  return new Date(suggestion.expiresAt).getTime() <= Date.now();
+}
+
+/** What the owner should know, and can do, about a run that was cut off. */
+function interruptedRunText(suggestion: SuggestionRecord) {
+  const expired = hasExpired(suggestion);
+  if (suggestion.kind === "EXTERNAL_ACTION") {
+    return `This run did not finish. The request may still have reached the other service: check there${
+      expired
+        ? ". The suggestion has expired and cannot be approved again; reject it to close it."
+        : " before you approve it again, or reject it."
+    }`;
+  }
+  if (suggestion.mayHaveFinished) {
+    return `This run did not finish properly. Its change may already have been made: check your boards${
+      expired
+        ? ". The suggestion has expired and cannot be approved again; reject it to close it."
+        : " before you approve it again, or reject it."
+    }`;
+  }
+  return expired
+    ? "This run stopped before it changed anything. The suggestion has expired and cannot be approved again; reject it to close it."
+    : "This run stopped before it finished. Approve it to try again, or reject it.";
+}
+
 /**
  * A section whose query failed. Shown instead of its empty-state text, which
  * would otherwise claim there is nothing to review. The message is generic:
@@ -659,9 +685,7 @@ export function AgentControlCenter() {
                     </Typography>
                     {suggestion.interrupted && (
                       <Alert severity="warning">
-                        {suggestion.kind === "EXTERNAL_ACTION"
-                          ? "This run did not finish. The request may still have reached the other service: check there before you approve it again, or reject it."
-                          : "This run stopped before it finished. Approve it to try again, or reject it."}
+                        {interruptedRunText(suggestion)}
                       </Alert>
                     )}
                     <Stack direction={{ xs: "column", sm: "row" }} spacing={1}>
@@ -672,6 +696,7 @@ export function AgentControlCenter() {
                         disabled={
                           (suggestion.status !== "OPEN" &&
                             !suggestion.interrupted) ||
+                          (suggestion.interrupted && hasExpired(suggestion)) ||
                           approveSuggestion.isPending
                         }
                         onClick={() =>

@@ -70,11 +70,29 @@ async function setup() {
 const statusOf = async (id: string) =>
   (await prisma.suggestion.findUniqueOrThrow({ where: { id } })).status;
 
+const longAgo = () => new Date(Date.now() - SUGGESTION_CLAIM_STALE_MS - 1_000);
+
 const ageClaim = (id: string) =>
-  prisma.suggestion.update({
-    where: { id },
-    data: { actedAt: new Date(Date.now() - SUGGESTION_CLAIM_STALE_MS - 1_000) },
-  });
+  prisma.suggestion.update({ where: { id }, data: { actedAt: longAgo() } });
+
+/** Claims as a run did that stopped more than ten minutes ago. */
+async function claimLongAgo(ids: { userId: string; suggestionId: string }) {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  try {
+    vi.setSystemTime(longAgo());
+    return await claimSuggestionForExecution(ids);
+  } finally {
+    vi.useRealTimers();
+  }
+}
+
+const timelineRow = async (userId: string) =>
+  (
+    await listScopedActionTimeline(
+      { userId, agentProfile: null },
+      { limit: 10 },
+    )
+  ).suggestions[0];
 
 describe("an interrupted suggestion run (PostgreSQL)", () => {
   it("leaves a run in progress alone", async () => {
@@ -110,6 +128,40 @@ describe("an interrupted suggestion run (PostgreSQL)", () => {
     await claimSuggestionForExecution(ids);
     await ageClaim(ids.suggestionId);
     expect((await rejectSuggestion(ids)).status).toBe("REJECTED");
+  });
+
+  it("calls a run safe to repeat only when it completes with its write", async () => {
+    const { ids } = await setup();
+    await claimLongAgo(ids);
+    expect(await timelineRow(ids.userId)).toMatchObject({
+      interrupted: true,
+      mayHaveFinished: false,
+    });
+
+    // The previous release claimed without a mark, and wrote the change
+    // before it marked the suggestion. An older mark does not vouch for it.
+    await approveSuggestion(ids);
+    await prisma.suggestion.update({
+      where: { id: ids.suggestionId },
+      data: { status: "EXECUTING", actedAt: longAgo() },
+    });
+    expect(await timelineRow(ids.userId)).toMatchObject({
+      interrupted: true,
+      mayHaveFinished: true,
+    });
+  });
+
+  it("does not vouch for a webhook, which may have arrived", async () => {
+    const { ids } = await setup();
+    await prisma.suggestion.update({
+      where: { id: ids.suggestionId },
+      data: { kind: "EXTERNAL_ACTION" },
+    });
+    await claimLongAgo(ids);
+    expect(await timelineRow(ids.userId)).toMatchObject({
+      interrupted: true,
+      mayHaveFinished: true,
+    });
   });
 
   it("commits the write and EXECUTED together, so a finished write is never offered again", async () => {

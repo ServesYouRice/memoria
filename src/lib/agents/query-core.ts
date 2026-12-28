@@ -1,5 +1,8 @@
 import { loadItemLinks } from "@/lib/canvas/arrow-links";
-import { isInterruptedClaim } from "@/lib/agents/suggestion-claim";
+import {
+  interruptedRunMayHaveFinished,
+  isInterruptedClaim,
+} from "@/lib/agents/suggestion-claim";
 import {
   ChangeSetStatus,
   Prisma,
@@ -655,6 +658,9 @@ export async function listScopedActionTimeline(
       ...suggestion,
       // The run died, or a webhook failed: the owner may approve it again.
       interrupted: isInterruptedClaim(suggestion),
+      mayHaveFinished:
+        isInterruptedClaim(suggestion) &&
+        interruptedRunMayHaveFinished(suggestion),
     })),
   };
   if (!paged) return timeline;

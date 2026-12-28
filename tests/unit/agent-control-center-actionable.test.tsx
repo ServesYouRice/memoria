@@ -201,4 +201,52 @@ describe("AgentControlCenter actionable lists", () => {
     expect(button("Approve", 1).disabled).toBe(true);
     expect(button("Reject", 1).disabled).toBe(true);
   });
+
+  it.each([
+    ["a run that wrote nothing", {}, /Approve it to try again/, false],
+    [
+      "a run that may have written",
+      { mayHaveFinished: true },
+      /may already have been made: check your boards before you approve/,
+      false,
+    ],
+    [
+      "an expired run",
+      { expiresAt: "2026-01-02T00:00:00.000Z" },
+      /has expired and cannot be approved again/,
+      true,
+    ],
+    [
+      "an expired run that may have written",
+      { mayHaveFinished: true, expiresAt: "2026-01-02T00:00:00.000Z" },
+      /check your boards\. The suggestion has expired/,
+      true,
+    ],
+    [
+      "an expired webhook",
+      { kind: "EXTERNAL_ACTION", expiresAt: "2026-01-02T00:00:00.000Z" },
+      /check there\. The suggestion has expired/,
+      true,
+    ],
+  ])("says what to do about %s", async (_case, extra, text, approveOff) => {
+    openSuggestions = [
+      {
+        ...suggestion("cut", "EXECUTING", "file the note"),
+        interrupted: true,
+        ...extra,
+      } as (typeof openSuggestions)[number],
+    ];
+    renderCenter();
+
+    const alert = await screen.findByText(text);
+    if (approveOff) expect(alert.textContent).not.toMatch(/approve it/i);
+    expect(
+      (screen.getByRole("button", { name: "Approve" }) as HTMLButtonElement)
+        .disabled,
+    ).toBe(approveOff);
+    expect(
+      (screen.getByRole("button", { name: "Reject" }) as HTMLButtonElement)
+        .disabled,
+    ).toBe(false);
+  });
 });
