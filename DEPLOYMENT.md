@@ -24,6 +24,11 @@ that runs `sh scripts/check-heartbeat.sh` (`periodSeconds: 30`,
 hang restarts the container. They need a writable `/tmp`; see
 [observability.md](docs/operations/observability.md#worker-and-scheduler-heartbeat).
 
+The sync process requires only `DATABASE_URL`, `REDIS_URL`, `AUTH_URL` and
+`AUTH_SECRET`. Do not hand it the storage, mail, AI, bootstrap or operations
+secrets. It also reads `REDIS_KEY_PREFIX`, `TRUSTED_PROXY_CIDRS` and
+`COLLABORATION_PROXY_SECRET`, which must match the web process.
+
 ## Settings that differ per environment
 
 | Setting             | Staging              | Production                                  |

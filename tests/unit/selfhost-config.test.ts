@@ -88,6 +88,19 @@ describe("self-host configuration enforceability (IMP-042 / IMP-055)", () => {
       }
     });
 
+    it("hands the sync process no secret it does not use", () => {
+      for (const file of ["docker-compose.yml", "docker-compose.small.yml"]) {
+        const block = readFileSync(path.join(rootDir, file), "utf8")
+          .split(/\n(?=  [a-z0-9-]+:\n)/)
+          .find((entry) => entry.trimStart().startsWith("sync:"));
+        expect(block, file).toContain("AUTH_SECRET: ${AUTH_SECRET}");
+        expect(block, file).not.toContain("*app-env");
+        expect(block, file).not.toMatch(
+          /BOOTSTRAP|OPERATIONS_TOKEN|MODEL_CREDENTIAL|SMTP|API_KEY|S3_|CRON/,
+        );
+      }
+    });
+
     it("passes every sign-in limit group to the app", () => {
       const composeContent = readFileSync(
         path.join(rootDir, "docker-compose.yml"),
