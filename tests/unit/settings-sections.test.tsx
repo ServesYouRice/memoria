@@ -29,16 +29,18 @@ vi.mock("@/features/agents/components/AgentControlCenter", () => ({
 vi.mock("@/features/auth/components/SecuritySettings", () => ({
   SecuritySettings: Stub,
 }));
-vi.mock("@/app/settings/NotificationPreferences", () => ({
+vi.mock("@/app/(signed-in)/settings/NotificationPreferences", () => ({
   NotificationPreferences: () => <div>Notification choices</div>,
 }));
-vi.mock("@/app/settings/AiProviderSettings", () => ({
+vi.mock("@/app/(signed-in)/settings/AiProviderSettings", () => ({
   AiProviderSettings: () => <div>AI provider choices</div>,
 }));
-vi.mock("@/app/settings/LinkEnrichmentSettings", () => ({
+vi.mock("@/app/(signed-in)/settings/LinkEnrichmentSettings", () => ({
   LinkEnrichmentSettings: Stub,
 }));
-vi.mock("@/app/settings/AutoFileSettings", () => ({ AutoFileSettings: Stub }));
+vi.mock("@/app/(signed-in)/settings/AutoFileSettings", () => ({
+  AutoFileSettings: Stub,
+}));
 vi.mock("@/lib/hooks/use-api-keys", () => ({
   useApiKeys: () => ({
     data: { keys: apiKeys.keys },
@@ -48,19 +50,19 @@ vi.mock("@/lib/hooks/use-api-keys", () => ({
   useCreateApiKey: () => ({ mutateAsync: vi.fn(), isPending: false }),
   useRevokeApiKey: () => ({ mutate: vi.fn(), isPending: false }),
 }));
-vi.mock("@/app/settings/WeeklyRecapSettings", () => ({
+vi.mock("@/app/(signed-in)/settings/WeeklyRecapSettings", () => ({
   WeeklyRecapSettings: () => <div>Weekly recap</div>,
 }));
-vi.mock("@/app/settings/RegistrationInviteSettings", () => ({
+vi.mock("@/app/(signed-in)/settings/RegistrationInviteSettings", () => ({
   RegistrationInviteSettings: () => <div>Invite choices</div>,
 }));
 
-import { SettingsContent } from "@/app/settings/SettingsContent";
+import { SettingsContent } from "@/app/(signed-in)/settings/SettingsContent";
 import {
   SETTINGS_SECTIONS,
   settingsSectionFromSegments,
   visibleSettingsSections,
-} from "@/app/settings/sections";
+} from "@/app/(signed-in)/settings/sections";
 
 const user = { id: "u1", name: "Ada", email: "a@x.io" };
 

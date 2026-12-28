@@ -28,7 +28,7 @@ import {
   ApiKeysContent,
   localDateInputValue,
   localEndOfDayIso,
-} from "@/app/api-keys/ApiKeysContent";
+} from "@/app/(signed-in)/api-keys/ApiKeysContent";
 
 const originalTz = process.env.TZ;
 

@@ -21,7 +21,7 @@ vi.mock("next/link", () => ({
   ),
 }));
 
-import { TrashContent } from "@/app/trash/TrashContent";
+import { TrashContent } from "@/app/(signed-in)/trash/TrashContent";
 import { LAUNCH_LIMITS } from "@/lib/policy/launch-limits";
 
 afterEach(() => {

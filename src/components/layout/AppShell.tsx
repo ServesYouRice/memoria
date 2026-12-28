@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { toast } from "sonner";
@@ -44,12 +44,13 @@ import {
   EventNoteOutlined as RecapIcon,
   HelpOutlineOutlined as HelpIcon,
 } from "@mui/icons-material";
+import { ReadingColumn } from "@/components/layout/ReadingColumn";
 import { MemoriaLogo } from "@/components/MemoriaLogo";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { useUnreadNotifications } from "@/lib/hooks/use-notifications";
 import { toImageProxyUrl } from "@/lib/images/proxy-url";
 import { AskLauncher } from "@/features/command-palette/AskPalette";
-import { SEARCH_INPUT_ID } from "@/app/search/search-input-id";
+import { SEARCH_INPUT_ID } from "@/app/(signed-in)/search/search-input-id";
 
 const NAV_ITEMS = [
   { label: "Canvases", href: "/dashboard", icon: DashboardIcon },
@@ -88,11 +89,28 @@ export const SHELL_MAX_WIDTH = "lg" as const;
 
 export interface AppShellProps {
   children: React.ReactNode;
-  /**
-   * Narrow reading pages keep the shared outer width (so titles line up with
-   * the top bar on every page) and set a left-aligned inner column instead.
-   */
+  /** Sets the page in a `ReadingColumn`. */
   readingWidth?: "sm" | "md";
+}
+
+/**
+ * After a move to another page the keyboard and the screen reader go on in that
+ * page, not behind the link that was pressed or, where the old page took that
+ * link away, at the top of the document. A field the new page focuses itself
+ * keeps the focus. The browser tab's title, which Next.js reads out, says which
+ * page it is.
+ */
+function useFocusAfterPageChange(pathname: string | null) {
+  const mainRef = useRef<HTMLDivElement>(null);
+  const shownPath = useRef(pathname);
+  useEffect(() => {
+    if (shownPath.current === pathname) return;
+    shownPath.current = pathname;
+    const main = mainRef.current;
+    if (!main || main.contains(document.activeElement)) return;
+    main.focus({ preventScroll: true });
+  }, [pathname]);
+  return mainRef;
 }
 
 /**
@@ -104,6 +122,7 @@ export function AppShell({ children, readingWidth }: AppShellProps) {
   const pathname = usePathname();
   const router = useRouter();
   const { data: session } = useSession();
+  const mainRef = useFocusAfterPageChange(pathname);
 
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [accountAnchor, setAccountAnchor] = useState<null | HTMLElement>(null);
@@ -124,6 +143,12 @@ export function AppShell({ children, readingWidth }: AppShellProps) {
   useEffect(() => {
     if (/Mac|iPhone|iPad/.test(navigator.platform)) setShortcutLabel("⌘ K");
   }, []);
+
+  // Search opens from buttons and a shortcut, not from a link that Next.js
+  // would prefetch, so ask for its placeholder here.
+  useEffect(() => {
+    router.prefetch("/search");
+  }, [router]);
 
   // Ctrl/Cmd+K is the one way into search (IMP-134): it opens the Search
   // page, or on that page puts the cursor back in its field.
@@ -483,20 +508,20 @@ export function AppShell({ children, readingWidth }: AppShellProps) {
       {/* Page content */}
       <Container
         component="main"
+        ref={mainRef}
         id="main-content"
         tabIndex={-1}
         maxWidth={SHELL_MAX_WIDTH}
-        sx={{ flexGrow: 1, py: 4 }}
+        // Focused only by the skip link and after a page change; a ring around
+        // the whole page would mark no control.
+        sx={{
+          flexGrow: 1,
+          py: 4,
+          "&:focus-visible": { outline: "none" },
+        }}
       >
         {readingWidth ? (
-          <Box
-            data-testid="reading-column"
-            sx={{
-              maxWidth: (theme) => theme.breakpoints.values[readingWidth],
-            }}
-          >
-            {children}
-          </Box>
+          <ReadingColumn width={readingWidth}>{children}</ReadingColumn>
         ) : (
           children
         )}

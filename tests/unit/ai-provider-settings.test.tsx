@@ -16,7 +16,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
-import { AiProviderSettings } from "@/app/settings/AiProviderSettings";
+import { AiProviderSettings } from "@/app/(signed-in)/settings/AiProviderSettings";
 
 const providers = [
   {

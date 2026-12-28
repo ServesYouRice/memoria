@@ -12,7 +12,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ReminderDialog } from "@/features/canvas/components/ReminderDialog";
 import { SomethingOldCard } from "@/features/dashboard/components/SomethingOldCard";
-import { RemindersContent } from "@/app/reminders/RemindersContent";
+import { RemindersContent } from "@/app/(signed-in)/reminders/RemindersContent";
 import { morningIn } from "@/lib/hooks/use-reminders";
 
 vi.mock("next/navigation", () => ({

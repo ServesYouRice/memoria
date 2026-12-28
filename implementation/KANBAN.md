@@ -42,7 +42,6 @@ CHK-ME-1 to CHK-ME-3).
 
 | Card | Outcome | Depends |
 | ---- | ------- | ------- |
-| [IMP-159](tasks/IMP-159.md) | Moving between pages keeps the top bar and shows a placeholder shaped like the page; pop-up messages are styled in production | |
 
 ## WAITING
 
@@ -50,7 +49,6 @@ CHK-ME-1 to CHK-ME-3).
 | ---- | ------- | ------- |
 | [IMP-056](tasks/IMP-056.md) | Deploy Memoria on the k3s cluster (staging runs since 2026-12-16; production, the restore drill and the second copy of uploads are open) | DEC-004 |
 | [IMP-110](tasks/IMP-110.md) | Optional full copy of saved pages (built; needs a real-browser run) | DEC-020 |
-| [IMP-119](tasks/IMP-119.md) | Settings page shows one copy of each field while it loads | DEC-022 |
 | [IMP-140](tasks/IMP-140.md) | Press and hold opens an item's menu on touch screens (built; needs a real iPhone check) | DEC-021 |
 | [IMP-115](tasks/IMP-115.md) | A hosted paid plan people can sign up and pay for | DEC-019 |
 | [IMP-154](tasks/IMP-154.md) | Run the stages the 2026-11-14 batch skipped (build, integration, redis and Chromium pass; Firefox, WebKit and one image build left) | DEC-023 |

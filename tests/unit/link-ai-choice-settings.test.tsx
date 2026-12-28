@@ -16,7 +16,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
-import { LinkEnrichmentSettings } from "@/app/settings/LinkEnrichmentSettings";
+import { LinkEnrichmentSettings } from "@/app/(signed-in)/settings/LinkEnrichmentSettings";
 
 const fetchMock = vi.fn();
 

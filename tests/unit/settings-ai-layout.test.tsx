@@ -21,17 +21,17 @@ vi.mock("@/lib/theme-context", () => ({
 vi.mock("@/features/agents/components/AgentControlCenter", () => ({
   AgentControlCenter: () => <div>AI helpers and history</div>,
 }));
-vi.mock("@/app/settings/AiProviderSettings", () => ({
+vi.mock("@/app/(signed-in)/settings/AiProviderSettings", () => ({
   AiProviderSettings: () => <div>Connect a key</div>,
 }));
-vi.mock("@/app/settings/LinkEnrichmentSettings", () => ({
+vi.mock("@/app/(signed-in)/settings/LinkEnrichmentSettings", () => ({
   LinkEnrichmentSettings: () => <div>Link summaries switch</div>,
 }));
-vi.mock("@/app/settings/AutoFileSettings", () => ({
+vi.mock("@/app/(signed-in)/settings/AutoFileSettings", () => ({
   AutoFileSettings: () => <div>Auto-file switch</div>,
 }));
 
-import { SettingsContent } from "@/app/settings/SettingsContent";
+import { SettingsContent } from "@/app/(signed-in)/settings/SettingsContent";
 
 const user = { id: "u1", name: "Ada", email: "a@x.io" };
 

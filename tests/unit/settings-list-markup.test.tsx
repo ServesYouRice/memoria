@@ -24,18 +24,18 @@ vi.mock("@/features/agents/components/AgentControlCenter", () => ({
 vi.mock("@/features/auth/components/SecuritySettings", () => ({
   SecuritySettings: Stub,
 }));
-vi.mock("@/app/settings/NotificationPreferences", () => ({
+vi.mock("@/app/(signed-in)/settings/NotificationPreferences", () => ({
   NotificationPreferences: Stub,
 }));
-vi.mock("@/app/settings/AiProviderSettings", () => ({
+vi.mock("@/app/(signed-in)/settings/AiProviderSettings", () => ({
   AiProviderSettings: Stub,
 }));
 
-import { SettingsContent } from "@/app/settings/SettingsContent";
-import { SETTINGS_SECTIONS } from "@/app/settings/sections";
-import { WeeklyRecapSettings } from "@/app/settings/WeeklyRecapSettings";
-import { AutoFileSettings } from "@/app/settings/AutoFileSettings";
-import { LinkEnrichmentSettings } from "@/app/settings/LinkEnrichmentSettings";
+import { SettingsContent } from "@/app/(signed-in)/settings/SettingsContent";
+import { SETTINGS_SECTIONS } from "@/app/(signed-in)/settings/sections";
+import { WeeklyRecapSettings } from "@/app/(signed-in)/settings/WeeklyRecapSettings";
+import { AutoFileSettings } from "@/app/(signed-in)/settings/AutoFileSettings";
+import { LinkEnrichmentSettings } from "@/app/(signed-in)/settings/LinkEnrichmentSettings";
 
 const payloads: Record<string, unknown> = {
   "/api/v1/recaps/settings": { weeklyRecapEmail: true, staleLinkWeeks: 4 },
