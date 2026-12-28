@@ -24,6 +24,11 @@ that runs `sh scripts/check-heartbeat.sh` (`periodSeconds: 30`,
 hang restarts the container. They need a writable `/tmp`; see
 [observability.md](docs/operations/observability.md#worker-and-scheduler-heartbeat).
 
+The sync process requires only `DATABASE_URL`, `REDIS_URL`, `AUTH_URL` and
+`AUTH_SECRET`. Do not hand it the storage, mail, AI, bootstrap or operations
+secrets. It also reads `REDIS_KEY_PREFIX`, `TRUSTED_PROXY_CIDRS` and
+`COLLABORATION_PROXY_SECRET`, which must match the web process.
+
 ## Settings that differ per environment
 
 | Setting             | Staging              | Production                                  |
@@ -125,6 +130,11 @@ migration may require a restore when it removed or rewrote data needed by the
 older release; an expand migration that damaged data can require one too. Do
 not roll back an incompatible image against that schema. Restore into isolation,
 verify it, and follow the recovery runbook before switching traffic.
+
+An older image also needs the settings it was started with. The sync process
+of earlier releases refuses to start without its bootstrap, operations, model
+key, mail and S3 settings, which this release no longer reads there. Remove
+them from the sync process only when no rollback to such an image is planned.
 
 ## Restore
 

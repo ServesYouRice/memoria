@@ -4,6 +4,7 @@ import {
   ChangeSetStatus,
   type Prisma,
 } from "@/generated/prisma/client";
+import { completeClaimedSuggestionTx } from "@/lib/agents/suggestion-claim";
 import { createHash } from "crypto";
 import { prisma } from "@/lib/db";
 import { BadRequestError } from "@/lib/errors";
@@ -194,6 +195,7 @@ export async function archiveItems(input: {
       where: { id: agentAction.id },
       data: { status: AgentActionStatus.COMPLETED },
     });
+    await completeClaimedSuggestionTx(tx, input.actor);
     await input.options?.onArchived?.(tx, {
       agentActionId: agentAction.id,
       changeSetId: changeSet.id,

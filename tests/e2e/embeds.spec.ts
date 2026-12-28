@@ -348,6 +348,9 @@ test("signed embeds are framed only by their allowed origins and stop at revoke"
       browserName,
     );
   } finally {
+    // A page may still be loading a file through the proxy: closing the
+    // context under it would fail the test after its last check.
+    await viewerContext.unrouteAll({ behavior: "ignoreErrors" });
     await viewerContext.close();
   }
 });

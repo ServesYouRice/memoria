@@ -45,6 +45,18 @@ x-runtime-environment: &runtime-environment
   CORS_ALLOWED_ORIGINS: http://127.0.0.1:3300
   SYNC_SERVER_INTERNAL_URL: http://sync:3001
 
+# Only what the sync process needs, so the suite fails if it asks for more.
+x-sync-environment: &sync-environment
+  NODE_ENV: production
+  MEMORIA_SKIP_ENV_FILE_LOAD: 'true'
+  MEMORIA_E2E_MODE: 'true'
+  DATABASE_URL: postgresql://memoria_e2e:memoria-e2e-db-password@postgres:5432/memoria_e2e
+  REDIS_URL: redis://memoria:memoria-e2e-redis-password@redis:6379
+  REDIS_KEY_PREFIX: 'memoria:'
+  AUTH_URL: http://127.0.0.1:3300
+  AUTH_SECRET: memoria-e2e-auth-secret-0123456789abcdef
+  SYNC_SERVER_PORT: '3001'
+
 services:
   postgres:
     image: pgvector/pgvector:pg18
@@ -223,9 +235,7 @@ services:
         condition: service_completed_successfully
       redis:
         condition: service_healthy
-    environment:
-      <<: *runtime-environment
-      SYNC_SERVER_PORT: '3001'
+    environment: *sync-environment
     ports:
       - '127.0.0.1:3311:3001'
     healthcheck:
@@ -248,9 +258,7 @@ services:
         condition: service_completed_successfully
       redis:
         condition: service_healthy
-    environment:
-      <<: *runtime-environment
-      SYNC_SERVER_PORT: '3001'
+    environment: *sync-environment
     ports:
       - '127.0.0.1:3312:3001'
     healthcheck:

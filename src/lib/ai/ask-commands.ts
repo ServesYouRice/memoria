@@ -6,6 +6,7 @@ import {
   Prisma,
   SuggestionKind,
 } from "@/generated/prisma/client";
+import { completeClaimedSuggestionTx } from "@/lib/agents/suggestion-claim";
 import { createHash } from "crypto";
 import { z } from "zod";
 import { prisma } from "@/lib/db";
@@ -498,6 +499,7 @@ export async function executeAskCommandSuggestion(input: {
       where: { id: agentAction.id },
       data: { status: AgentActionStatus.COMPLETED },
     });
+    await completeClaimedSuggestionTx(tx, input.actor);
     await input.onCommit?.(tx, { changeSetId: changeSet.id });
 
     return {

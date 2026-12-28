@@ -14,7 +14,11 @@ export class AiDisabledError extends ApiError {
 
 export class AiBudgetError extends ApiError {
   constructor(
-    code: "AI_TOKEN_BUDGET" | "AI_COST_BUDGET" | "AI_CONCURRENCY_BUDGET",
+    code:
+      | "AI_TOKEN_BUDGET"
+      | "AI_COST_BUDGET"
+      | "AI_CONCURRENCY_BUDGET"
+      | "AI_THINKING_BUDGET",
     detail: string,
     retryAfter: number,
   ) {

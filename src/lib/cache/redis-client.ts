@@ -61,14 +61,27 @@ export function getRedisClient(): Redis | null {
   }
 }
 
+/** How long a polite goodbye may take before the socket is dropped. */
+const QUIT_TIMEOUT_MS = 2_000;
+
 /**
- * Close Redis connection
+ * Closes the connection. A client that is not connected keeps trying to
+ * connect, which holds the process open, so it is told to stop instead.
  */
 export async function closeRedisConnection(): Promise<void> {
-  if (redis) {
-    await redis.quit();
-    redis = null;
+  const client = redis;
+  redis = null;
+  if (!client) return;
+  if (client.status === "ready") {
+    let timer: NodeJS.Timeout | undefined;
+    const quit = client.quit().catch(() => undefined);
+    const timeout = new Promise((resolve) => {
+      timer = setTimeout(resolve, QUIT_TIMEOUT_MS);
+    });
+    await Promise.race([quit, timeout]);
+    clearTimeout(timer);
   }
+  client.disconnect();
 }
 
 /**

@@ -14,7 +14,35 @@ export const ANTHROPIC_API_VERSION = "2023-06-01";
 // Claude 5-generation models think by default, reject sampling parameters and
 // take an effort level instead. Built-in AI tasks are short, so ask for little
 // thinking and keep the reserved output budget for the answer.
-const CLAUDE_EFFORT_MODEL = /^claude-(opus|sonnet|haiku|fable)-5/i;
+const CLAUDE_5_MODEL = /^claude-(opus|sonnet|haiku|fable|mythos)-5/i;
+
+// They think whenever a request does not say otherwise, and thinking comes out
+// of the same limit as the answer. Turning it off costs the user least; how
+// differs by model. A date may follow the name, another version may not.
+const NOT_ANOTHER_VERSION = "(?!\\d|-\\d{1,2}(?!\\d))";
+const THINKING_OFF: [RegExp, { type: string }][] = [
+  [
+    new RegExp(
+      `^claude-(haiku-5-5|opus-5|sonnet-5)${NOT_ANOTHER_VERSION}`,
+      "i",
+    ),
+    { type: "disabled" },
+  ],
+  // Refuses "disabled"; this is its name for no thinking before the answer.
+  [
+    new RegExp(`^claude-sonnet-5-5${NOT_ANOTHER_VERSION}`, "i"),
+    { type: "between_tools" },
+  ],
+];
+
+function thinkingOff(model: string) {
+  return THINKING_OFF.find(([pattern]) => pattern.test(model))?.[1];
+}
+
+// With thinking off, this one may write internal tags into its answer.
+const CLAUDE_OPUS_5 = new RegExp(`^claude-opus-5${NOT_ANOTHER_VERSION}`, "i");
+const NO_INTERNAL_TAGS =
+  "Do not include internal or system XML tags in your response.";
 
 interface MessagesResponse {
   stop_reason?: string | null;
@@ -69,8 +97,13 @@ function postMessages(
   body: Record<string, unknown>,
   signal?: AbortSignal,
 ) {
-  if (CLAUDE_EFFORT_MODEL.test(config.model)) {
+  if (CLAUDE_5_MODEL.test(config.model)) {
     body.output_config = { effort: "low" };
+  }
+  const thinking = thinkingOff(config.model);
+  if (thinking) body.thinking = thinking;
+  if (CLAUDE_OPUS_5.test(config.model)) {
+    body.system = [body.system, NO_INTERNAL_TAGS].filter(Boolean).join("\n\n");
   }
   return postJson(
     "anthropic",
@@ -94,6 +127,8 @@ export const anthropicAdapter: AiProviderAdapter = {
     readImage: true,
     embeddings: false,
   },
+  // Every other one of this generation refuses to be told, or is not known.
+  alwaysThinks: (model) => CLAUDE_5_MODEL.test(model) && !thinkingOff(model),
   async generateText(config, request) {
     // `temperature` is deliberately not sent: current Claude models reject
     // non-default sampling parameters.

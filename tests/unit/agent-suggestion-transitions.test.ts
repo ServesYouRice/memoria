@@ -22,6 +22,10 @@ const store = vi.hoisted(() => ({
 function matches(row: Row, where: Record<string, unknown>) {
   if (where.id !== undefined && where.id !== row.id) return false;
   if (where.userId !== undefined && where.userId !== row.userId) return false;
+  const either = where.OR as Record<string, unknown>[] | undefined;
+  if (either && !either.some((entry) => matches(row, entry))) return false;
+  const actedAt = where.actedAt as { lt: Date } | undefined;
+  if (actedAt && !(row.actedAt && row.actedAt < actedAt.lt)) return false;
   const status = where.status as
     SuggestionStatus | { in: SuggestionStatus[] } | undefined;
   if (typeof status === "string" && status !== row.status) return false;

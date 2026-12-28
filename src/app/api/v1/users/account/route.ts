@@ -15,6 +15,7 @@ import { requireAuth } from "@/lib/api/auth";
 import { errorResponse, BadRequestError } from "@/lib/errors";
 import { createLogger } from "@/lib/logger";
 import { enqueueUploadDeletion } from "@/lib/uploads/lifecycle";
+import { enqueueExportFileDeletion } from "@/lib/account-export/attempt-files";
 import { enqueueOutboxJob } from "@/lib/outbox/enqueue";
 import { enqueueThumbnailDeletion } from "@/lib/thumbnails/outbox-handler";
 import { UploadAssetStatus } from "@/generated/prisma/client";
@@ -92,23 +93,33 @@ export async function DELETE(request: NextRequest) {
       throw new BadRequestError("Password is incorrect");
     }
 
-    const accountExports = await prisma.accountExport.findMany({
-      where: { userId, storageKey: { not: null } },
-      select: { id: true, storageMode: true, storageKey: true },
-    });
-
     // Use transaction for atomic deletion
     await prisma.$transaction(async (tx) => {
+      // Cancelled first: the row locks wait for a completion in progress, and
+      // no attempt can install an archive after them.
+      const accountExports = await tx.accountExport.updateManyAndReturn({
+        where: { userId },
+        data: { cancelRequestedAt: new Date() },
+        select: {
+          id: true,
+          userId: true,
+          startedAt: true,
+          storageMode: true,
+          storageKey: true,
+        },
+      });
       for (const accountExport of accountExports) {
+        if (!accountExport.storageKey) continue;
         await enqueueOutboxJob(tx, {
           type: "account-export.delete",
           dedupeKey: `account-export.account-delete:${accountExport.id}`,
           payload: {
             storageMode: accountExport.storageMode,
-            storageKey: accountExport.storageKey!,
+            storageKey: accountExport.storageKey,
           },
         });
       }
+      await enqueueExportFileDeletion(tx, accountExports, "account");
       // Get all user's canvases
       const userCanvases = await tx.canvas.findMany({
         where: { userId },

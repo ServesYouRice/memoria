@@ -1,5 +1,6 @@
 import "../src/lib/env";
 import { shutdownTelemetry, startTelemetry } from "../src/lib/telemetry/otel";
+import { closeRedisConnection } from "../src/lib/cache/redis-client";
 import { prisma } from "../src/lib/db";
 import { runOutboxWorker } from "../src/lib/outbox/worker";
 import { readOutboxQueueAges } from "../src/lib/outbox/repository";
@@ -210,5 +211,6 @@ await runOutboxWorker({
 });
 clearInterval(queueTimer);
 await queueObservation;
+await closeRedisConnection();
 await prisma.$disconnect();
 await shutdownTelemetry();

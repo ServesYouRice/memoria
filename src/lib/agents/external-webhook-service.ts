@@ -9,6 +9,10 @@ import { z } from "zod";
 import { AGENT_CAPABILITY_RUNGS } from "@/lib/agents/constants";
 import { decryptSecret } from "@/lib/agents/crypto";
 import { requireExternalWebhookExecution } from "@/lib/agents/external-delivery-policy";
+import {
+  renewSuggestionClaim,
+  type SuggestionClaim,
+} from "@/lib/agents/suggestion-claim";
 import { deliverSignedWebhook } from "@/lib/agents/webhooks";
 import { prisma } from "@/lib/db";
 import { BadRequestError, ForbiddenError, NotFoundError } from "@/lib/errors";
@@ -58,6 +62,8 @@ export async function executeExternalWebhook(input: {
   summary: string;
   request: unknown;
   metadata?: unknown;
+  /** The claimed suggestion this webhook carries out. */
+  claim?: SuggestionClaim;
 }) {
   requireExternalWebhookExecution();
   const requestData = externalWebhookRequestSchema.parse(input.request);
@@ -141,6 +147,8 @@ export async function executeExternalWebhook(input: {
   });
 
   try {
+    // A run that stalled may have been approved again and sent by another.
+    if (input.claim) await renewSuggestionClaim(prisma, input.claim);
     const delivery = await deliverSignedWebhook({
       url: targetUrl,
       secret: signingSecret,
@@ -148,7 +156,9 @@ export async function executeExternalWebhook(input: {
       headers: requestData.headers,
       body: requestData.body,
       deliveryId: agentAction.id,
-      idempotencyKey: agentAction.id,
+      // The same for every try of one suggestion, so a receiver that got the
+      // first try can drop the next one.
+      idempotencyKey: input.claim?.suggestionId ?? agentAction.id,
     });
     const persistedDelivery = {
       deliveryId: delivery.deliveryId,

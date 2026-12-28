@@ -4,7 +4,7 @@ import { type NextRequest } from "next/server";
 const prismaMocks = vi.hoisted(() => ({
   findUnique: vi.fn(),
   uploadAssetFindMany: vi.fn(),
-  accountExportFindMany: vi.fn(),
+  txAccountExportCancel: vi.fn(),
   $transaction: vi.fn(),
   txCanvasFindMany: vi.fn(),
   txCanvasItemFindMany: vi.fn(),
@@ -44,9 +44,6 @@ vi.mock("@/lib/db", () => ({
     // The password hash lives on the Better Auth credential Account row.
     account: {
       findUnique: prismaMocks.findUnique,
-    },
-    accountExport: {
-      findMany: prismaMocks.accountExportFindMany,
     },
     $transaction: prismaMocks.$transaction,
   },
@@ -93,9 +90,12 @@ describe("Account routes /api/v1/users/account (IMP-057)", () => {
     });
     argon2Mocks.verify.mockResolvedValue(false);
     prismaMocks.uploadAssetFindMany.mockResolvedValue([]);
-    prismaMocks.accountExportFindMany.mockResolvedValue([]);
+    prismaMocks.txAccountExportCancel.mockResolvedValue([]);
     prismaMocks.$transaction.mockImplementation(async (callback: any) => {
       const tx = {
+        accountExport: {
+          updateManyAndReturn: prismaMocks.txAccountExportCancel,
+        },
         // Uploads are read inside the transaction, after the user's canvases.
         uploadAsset: {
           findMany: prismaMocks.uploadAssetFindMany,

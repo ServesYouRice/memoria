@@ -17,7 +17,7 @@ const storage = vi.hoisted(() => ({
   read: vi.fn(),
   remove: vi.fn(),
 }));
-const outbox = vi.hoisted(() => ({ enqueue: vi.fn() }));
+const outbox = vi.hoisted(() => ({ enqueue: vi.fn(), enqueueMany: vi.fn() }));
 
 vi.mock("@/lib/uploads/private-storage", () => ({
   writePrivateUploadStream: storage.write,
@@ -26,6 +26,7 @@ vi.mock("@/lib/uploads/private-storage", () => ({
 }));
 vi.mock("@/lib/outbox/enqueue", () => ({
   enqueueOutboxJob: outbox.enqueue,
+  enqueueOutboxJobs: outbox.enqueueMany,
 }));
 
 import {

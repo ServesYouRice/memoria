@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
 import { getRedisClient } from "@/lib/cache/redis-client";
 import { createLogger } from "@/lib/logger";
@@ -23,6 +24,13 @@ const DEFAULT_MAX_PROMPT_BYTES = 64 * 1024;
  * slot when the lease runs out instead of at UTC midnight.
  */
 export const AI_CONCURRENCY_LEASE_MS = 2 * AI_PROVIDER_TIMEOUT_MS;
+
+/**
+ * Extra answer tokens for a model that always thinks first.
+ * Built-in tasks ask for 80 to 900 tokens, which such a model can use up
+ * before its first word.
+ */
+export const AI_THINKING_TOKENS = 4_096;
 
 interface BudgetLimits {
   tokenLimit: number;
@@ -63,6 +71,9 @@ interface MemoryUsage {
   requests: number;
   rejections: number;
 }
+
+/** The reservation of the running `runBudgetedAi` operation. */
+const currentReservation = new AsyncLocalStorage<Reservation>();
 
 const globalBudget = globalThis as typeof globalThis & {
   __memoriaAiBudget?: Map<string, MemoryUsage>;
@@ -207,6 +218,24 @@ redis.call('PEXPIRE', KEYS[2], ARGV[8])
 return {0, tokens + tonumber(ARGV[1]), cost + tonumber(ARGV[2]), active + 1}
 `;
 
+// KEYS[1] daily usage hash. ARGV: extra tokens, extra cost, token limit, cost
+// limit, tokens and cost reserved before. Without room for the extra amount
+// the request is not sent, so what was reserved for it is given back.
+const EXTEND_SCRIPT = `
+local tokens = tonumber(redis.call('HGET', KEYS[1], 'tokens') or '0')
+local cost = tonumber(redis.call('HGET', KEYS[1], 'cost') or '0')
+if tokens + tonumber(ARGV[1]) > tonumber(ARGV[3])
+  or cost + tonumber(ARGV[2]) > tonumber(ARGV[4]) then
+  redis.call('HINCRBY', KEYS[1], 'rejections', 1)
+  redis.call('HINCRBY', KEYS[1], 'tokens', -tonumber(ARGV[5]))
+  redis.call('HINCRBY', KEYS[1], 'cost', -tonumber(ARGV[6]))
+  return 0
+end
+redis.call('HINCRBY', KEYS[1], 'tokens', ARGV[1])
+redis.call('HINCRBY', KEYS[1], 'cost', ARGV[2])
+return 1
+`;
+
 // KEYS[1] lease sorted set; ARGV[1] lease id.
 const RELEASE_SCRIPT = `
 redis.call('ZREM', KEYS[1], ARGV[1])
@@ -349,6 +378,73 @@ async function reserve(
   };
 }
 
+/**
+ * Counts the thinking allowance against the user's day before the provider is
+ * called, and returns it. Without room for it nothing may be sent: this
+ * throws. Outside `runBudgetedAi` there is nothing to count it against, so
+ * the answer limit stays as it is.
+ */
+export async function reserveThinkingTokens(): Promise<number> {
+  const reservation = currentReservation.getStore();
+  if (!reservation) return 0;
+  const { limits: budgetLimits, key } = reservation;
+  const tokens = AI_THINKING_TOKENS;
+  const cost = reservationCost(0, tokens, budgetLimits);
+  let granted: boolean;
+  if (reservation.backend === "redis") {
+    const redis = getRedisClient();
+    if (!redis) throw new AiBudgetStoreError();
+    try {
+      granted =
+        Number(
+          await redis.eval(
+            EXTEND_SCRIPT,
+            1,
+            key,
+            tokens,
+            cost,
+            budgetLimits.tokenLimit,
+            budgetLimits.costLimitMicroUsd,
+            reservation.tokens,
+            reservation.costMicroUsd,
+          ),
+        ) === 1;
+    } catch (error) {
+      logger.error(
+        { errorName: (error as Error)?.name },
+        "AI thinking reservation failed",
+      );
+      incrementOperationalCounter("redis_safety_failures_total");
+      throw new AiBudgetStoreError();
+    }
+  } else {
+    const current = memoryStore().get(key);
+    if (!current) throw new AiBudgetStoreError();
+    granted =
+      current.tokens + tokens <= budgetLimits.tokenLimit &&
+      current.cost + cost <= budgetLimits.costLimitMicroUsd;
+    if (granted) {
+      current.tokens += tokens;
+      current.cost += cost;
+    } else {
+      current.rejections += 1;
+      current.tokens -= reservation.tokens;
+      current.cost -= reservation.costMicroUsd;
+    }
+  }
+  if (!granted) {
+    incrementOperationalCounter("ai_budget_rejections_total");
+    throw new AiBudgetError(
+      "AI_THINKING_BUDGET",
+      "Your AI model always thinks before it answers, which needs more of the daily AI allowance than is left. Pick another model in Settings, or try again tomorrow.",
+      secondsUntilTomorrow(),
+    );
+  }
+  incrementOperationalCounter("ai_reserved_tokens_total", tokens);
+  incrementOperationalCounter("ai_reserved_cost_micro_usd_total", cost);
+  return tokens;
+}
+
 async function release(reservation: Reservation): Promise<void> {
   if (reservation.backend === "redis") {
     const redis = getRedisClient();
@@ -432,7 +528,7 @@ export async function runBudgetedAi<T>(
   );
   let value: T;
   try {
-    value = await operation();
+    value = await currentReservation.run(reservation, operation);
   } finally {
     await release(reservation);
   }

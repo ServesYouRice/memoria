@@ -6,6 +6,7 @@
  * `pnpm build`, or `pnpm sync:dev` from source. Any number of replicas may
  * share one database and Redis; production runs one until a second is needed.
  */
+import "../src/lib/process-role-sync";
 import "../src/lib/env";
 import { shutdownTelemetry, startTelemetry } from "../src/lib/telemetry/otel";
 import { prisma } from "../src/lib/db";

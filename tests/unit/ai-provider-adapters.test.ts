@@ -290,7 +290,22 @@ describe("anthropicAdapter", () => {
       system: "You tag",
       messages: [{ role: "user", content: "Tag this" }],
       output_config: { effort: "low" },
+      thinking: { type: "between_tools" },
     });
+  });
+
+  it.each([
+    "claude-haiku-5-5",
+    "claude-sonnet-5",
+    "claude-opus-5-6",
+    "claude-fable-5-2",
+    "claude-mythos-5-2",
+  ])("asks %s for little effort", async (model) => {
+    const fetchMock = mockFetch(
+      jsonResponse({ content: [{ type: "text", text: "ok" }] }),
+    );
+    await anthropicAdapter.generateText({ ...config, model }, request);
+    expect(lastCall(fetchMock).body.output_config).toEqual({ effort: "low" });
   });
 
   it("does not send an effort level to models that predate it", async () => {
@@ -512,6 +527,31 @@ describe("short answer limits on models that think first", () => {
   });
 
   it.each([
+    ["claude-haiku-5-5", { type: "disabled" }],
+    ["claude-haiku-5-5-20261001", { type: "disabled" }],
+    ["claude-opus-5", { type: "disabled" }],
+    ["claude-sonnet-5", { type: "disabled" }],
+    ["claude-sonnet-5-5", { type: "between_tools" }],
+    // These refuse it and get more room for the answer instead.
+    ["claude-opus-5-5", undefined],
+    ["claude-opus-5-6", undefined],
+    ["claude-sonnet-5-6", undefined],
+    ["claude-fable-5-2", undefined],
+    // Does not think unless asked.
+    ["claude-haiku-4-5", undefined],
+  ])("%s is told not to think with %o", async (model, thinking) => {
+    const reply = { content: [{ type: "text", text: "ok" }] };
+    const config = chat(ModelProvider.ANTHROPIC, model);
+    let fetchMock = mockFetch(jsonResponse(reply));
+    await anthropicAdapter.generateText(config, request);
+    expect(lastCall(fetchMock).body.thinking).toEqual(thinking);
+
+    fetchMock = mockFetch(jsonResponse(reply));
+    await anthropicAdapter.readImage!(config, image);
+    expect(lastCall(fetchMock).body.thinking).toEqual(thinking);
+  });
+
+  it.each([
     ["an empty text", { content: "" }],
     ["no text at all", {}],
   ])(
@@ -558,5 +598,46 @@ describe("short answer limits on models that think first", () => {
         request,
       ),
     ).resolves.toBe("a, b");
+  });
+});
+
+describe("alwaysThinks", () => {
+  it.each([
+    [ModelProvider.GEMINI, "gemini-2.5-pro", true],
+    [ModelProvider.GEMINI, "gemini-3-pro-preview", true],
+    [ModelProvider.GEMINI, "gemini-2.5-flash", false],
+    [ModelProvider.GEMINI, "gemini-2.0-flash", false],
+    [ModelProvider.OPENAI, "o4-mini", true],
+    [ModelProvider.OPENAI, "gpt-5-mini", true],
+    [ModelProvider.OPENAI, "gpt-5-pro", true],
+    [ModelProvider.OPENAI, "gpt-5-chat-latest", false],
+    [ModelProvider.OPENAI, "gpt-5.4", false],
+    [ModelProvider.OPENAI, "gpt-4o-mini", false],
+    [ModelProvider.OPENROUTER, "google/gemini-2.5-pro", false],
+    [ModelProvider.OPENAI_COMPAT, "o4-mini", false],
+  ])("%s %s: %s", (provider, model, expected) => {
+    expect(openAiCompatibleAdapter.alwaysThinks(model, provider)).toBe(
+      expected,
+    );
+  });
+
+  it.each([
+    ["claude-opus-5-6", true],
+    ["claude-opus-5-5", true],
+    ["claude-sonnet-5-6", true],
+    ["claude-fable-5-2", true],
+    ["claude-mythos-5-2", true],
+    ["claude-haiku-5-5", false],
+    ["claude-opus-5", false],
+    ["claude-sonnet-5-5", false],
+    ["claude-haiku-5-5-20261001", false],
+    ["claude-sonnet-5-20260601", false],
+    // Not known here: it gets the room rather than an empty answer.
+    ["claude-haiku-5-7", true],
+    ["claude-haiku-4-5", false],
+  ])("Anthropic %s: %s", (model, expected) => {
+    expect(anthropicAdapter.alwaysThinks(model, ModelProvider.ANTHROPIC)).toBe(
+      expected,
+    );
   });
 });

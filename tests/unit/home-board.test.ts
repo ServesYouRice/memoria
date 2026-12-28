@@ -201,8 +201,15 @@ function openRow(overrides: Record<string, unknown> = {}) {
   };
 }
 
+const claimedAt = new Date("2026-11-01T00:00:00.000Z");
+
 beforeEach(() => {
   vi.clearAllMocks();
+  mocks.claimSuggestionForExecution.mockResolvedValue({
+    userId: "user-1",
+    suggestionId: "sug-1",
+    claimedAt,
+  });
   mocks.getAskAssistantProfile.mockResolvedValue(profile);
   mocks.createSuggestionRecordTx.mockResolvedValue({
     suggestion: { id: "sug-1" },
@@ -451,6 +458,7 @@ describe("accept, dismiss, undo", () => {
     mocks.db.suggestion.findFirst.mockResolvedValue({
       ...(await mocks.db.suggestion.findFirst()),
       status: "EXECUTING",
+      actedAt: claimedAt,
     });
     mocks.db.canvasItem.findFirst.mockResolvedValue({ canvasId: "c-rome" });
     mocks.db.changeRecord.findFirst.mockResolvedValue({
@@ -469,6 +477,7 @@ describe("accept, dismiss, undo", () => {
     expect(mocks.markSuggestionExecuted).toHaveBeenCalledWith({
       userId: "user-1",
       suggestionId: "sug-1",
+      claimedAt,
     });
     expect(result).toMatchObject({
       changeSetId: "cs-committed",
@@ -490,6 +499,7 @@ describe("accept, dismiss, undo", () => {
     mocks.db.suggestion.findFirst.mockResolvedValue({
       ...(await mocks.db.suggestion.findFirst()),
       status: "EXECUTING",
+      actedAt: claimedAt,
     });
     mocks.db.canvasItem.findFirst.mockResolvedValue({ canvasId: "c-rome" });
     mocks.db.changeRecord.findFirst.mockResolvedValue(null);
@@ -505,6 +515,7 @@ describe("accept, dismiss, undo", () => {
     mocks.db.suggestion.findFirst.mockResolvedValue({
       ...(await mocks.db.suggestion.findFirst()),
       status: "EXECUTING",
+      actedAt: claimedAt,
     });
 
     await acceptHomeBoardSuggestion({ userId: "user-1", itemId: "item-1" });
@@ -512,6 +523,7 @@ describe("accept, dismiss, undo", () => {
     expect(mocks.releaseSuggestionClaim).toHaveBeenCalledWith({
       userId: "user-1",
       suggestionId: "sug-1",
+      claimedAt,
     });
     expect(mocks.claimSuggestionForExecution).toHaveBeenCalled();
     expect(mocks.executeAskCommandSuggestion).toHaveBeenCalledTimes(1);

@@ -63,6 +63,32 @@ function getChangeSetColor(status: ChangeSetRecord["status"]) {
   }
 }
 
+function hasExpired(suggestion: SuggestionRecord) {
+  return new Date(suggestion.expiresAt).getTime() <= Date.now();
+}
+
+/** What the owner should know, and can do, about a run that was cut off. */
+function interruptedRunText(suggestion: SuggestionRecord) {
+  const expired = hasExpired(suggestion);
+  if (suggestion.kind === "EXTERNAL_ACTION") {
+    return `This run did not finish. The request may still have reached the other service: check there${
+      expired
+        ? ". The suggestion has expired and cannot be approved again; reject it to close it."
+        : " before you approve it again, or reject it."
+    }`;
+  }
+  if (suggestion.mayHaveFinished) {
+    return `This run did not finish properly. Its change may already have been made: check your canvases${
+      expired
+        ? ". The suggestion has expired and cannot be approved again; reject it to close it."
+        : " before you approve it again, or reject it."
+    }`;
+  }
+  return expired
+    ? "This run stopped before it changed anything. The suggestion has expired and cannot be approved again; reject it to close it."
+    : "This run stopped before it finished. Approve it to try again, or reject it.";
+}
+
 /**
  * A section whose query failed. Shown instead of its empty-state text, which
  * would otherwise claim there is nothing to review. The message is generic:
@@ -97,7 +123,7 @@ function SectionError({
 }
 
 const PAGE_SIZE = 12;
-const ACTIONABLE_SUGGESTION_STATUSES = ["OPEN", "APPROVED"];
+const ACTIONABLE_SUGGESTION_STATUSES = ["OPEN", "APPROVED", "EXECUTING"];
 
 /** Pages can overlap after a refetch; keep the first copy of each record. */
 function uniqueById<T extends { id: string }>(records: T[]) {
@@ -607,9 +633,17 @@ export function AgentControlCenter() {
                         }}
                       >
                         <Chip
-                          label={suggestion.status.toLowerCase()}
+                          label={
+                            suggestion.interrupted
+                              ? "interrupted"
+                              : suggestion.status.toLowerCase()
+                          }
                           size="small"
-                          color={getSuggestionColor(suggestion.status)}
+                          color={
+                            suggestion.interrupted
+                              ? "error"
+                              : getSuggestionColor(suggestion.status)
+                          }
                           variant="outlined"
                         />
                         <Chip
@@ -649,13 +683,20 @@ export function AgentControlCenter() {
                           suggestion.agentProfileId
                         : "system/user"}
                     </Typography>
+                    {suggestion.interrupted && (
+                      <Alert severity="warning">
+                        {interruptedRunText(suggestion)}
+                      </Alert>
+                    )}
                     <Stack direction={{ xs: "column", sm: "row" }} spacing={1}>
                       <Button
                         size="small"
                         variant="outlined"
                         startIcon={<CheckCircleOutlineIcon />}
                         disabled={
-                          suggestion.status !== "OPEN" ||
+                          (suggestion.status !== "OPEN" &&
+                            !suggestion.interrupted) ||
+                          (suggestion.interrupted && hasExpired(suggestion)) ||
                           approveSuggestion.isPending
                         }
                         onClick={() =>
@@ -674,7 +715,8 @@ export function AgentControlCenter() {
                         color="inherit"
                         startIcon={<CloseIcon />}
                         disabled={
-                          !["OPEN", "APPROVED"].includes(suggestion.status) ||
+                          (!["OPEN", "APPROVED"].includes(suggestion.status) &&
+                            !suggestion.interrupted) ||
                           rejectSuggestion.isPending
                         }
                         onClick={() =>

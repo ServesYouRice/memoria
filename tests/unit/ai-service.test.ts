@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const resolutionMocks = vi.hoisted(() => ({
   resolveAiProvider: vi.fn(),
@@ -14,6 +14,11 @@ import {
   readImageText,
   summarizeCanvas,
 } from "@/lib/ai/service";
+import {
+  AI_THINKING_TOKENS,
+  resetAiBudgetForTests,
+  runBudgetedAi,
+} from "@/lib/ai/budget";
 import { AiUpstreamError, answerLimitError } from "@/lib/ai/providers";
 import { AiAnswerLimitError, AiProviderError } from "@/lib/ai/errors";
 import { ServiceUnavailableError } from "@/lib/errors";
@@ -22,6 +27,7 @@ function resolved(overrides: Record<string, unknown> = {}) {
   const adapter = {
     id: "anthropic",
     capabilities: {},
+    alwaysThinks: vi.fn().mockReturnValue(false),
     generateText: vi.fn().mockResolvedValue("hello"),
   };
   return {
@@ -217,5 +223,82 @@ describe("providerFailure credential flagging", () => {
     provider.adapter.readImage.mockRejectedValue(answerLimitError("anthropic"));
     await expect(read()).rejects.toBeInstanceOf(AiAnswerLimitError);
     expect(resolutionMocks.markAiCredentialRejected).not.toHaveBeenCalled();
+  });
+});
+
+describe("answer limits of models that always think", () => {
+  const send = (provider: ReturnType<typeof resolved>) => {
+    resolutionMocks.resolveAiProvider.mockResolvedValue(provider);
+    return runBudgetedAi("user-1", { prompt: "Hi", maxOutputTokens: 80 }, () =>
+      generateText({ prompt: "Hi", userId: "user-1", maxTokens: 80 }),
+    );
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    resetAiBudgetForTests();
+  });
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("raises the limit for them only", async () => {
+    const plain = resolved();
+    const plainRun = await send(plain);
+    expect(plain.adapter.generateText.mock.calls[0]![1].maxTokens).toBe(80);
+    expect(plainRun.usage!.tokensUsed).toBe(81);
+
+    resetAiBudgetForTests();
+    const thinker = resolved();
+    thinker.adapter.alwaysThinks.mockReturnValue(true);
+    const run = await send(thinker);
+    expect(thinker.adapter.generateText.mock.calls[0]![1].maxTokens).toBe(
+      80 + AI_THINKING_TOKENS,
+    );
+    expect(run.usage!.tokensUsed).toBe(81 + AI_THINKING_TOKENS);
+  });
+
+  it("raises the limit for reading an image too", async () => {
+    const readImage = vi.fn().mockResolvedValue("text");
+    const run = (thinks: boolean) => {
+      const provider = resolved({
+        capabilities: {
+          chat: true,
+          speechToText: false,
+          readImage: true,
+          embeddings: false,
+        },
+      });
+      Object.assign(provider.adapter, { readImage });
+      provider.adapter.alwaysThinks.mockReturnValue(thinks);
+      resolutionMocks.resolveAiProvider.mockResolvedValue(provider);
+      return runBudgetedAi(
+        "user-1",
+        { prompt: "Read", maxOutputTokens: 900 },
+        () =>
+          readImageText({
+            userId: "user-1",
+            image: new Uint8Array([1]),
+            mimeType: "image/png",
+            prompt: "Read",
+            system: "s",
+            maxTokens: 900,
+          }),
+      );
+    };
+    await run(false);
+    expect(readImage.mock.calls[0]![1].maxTokens).toBe(900);
+    await run(true);
+    expect(readImage.mock.calls[1]![1].maxTokens).toBe(
+      900 + AI_THINKING_TOKENS,
+    );
+  });
+
+  it("sends nothing when the daily limit has no room", async () => {
+    vi.stubEnv("AI_DAILY_TOKEN_BUDGET", "1000");
+    const thinker = resolved();
+    thinker.adapter.alwaysThinks.mockReturnValue(true);
+    await expect(send(thinker)).rejects.toMatchObject({
+      extensions: expect.objectContaining({ code: "AI_THINKING_BUDGET" }),
+    });
+    expect(thinker.adapter.generateText).not.toHaveBeenCalled();
   });
 });

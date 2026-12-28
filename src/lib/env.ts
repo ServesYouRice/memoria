@@ -3,6 +3,7 @@ import { z } from "zod";
 import { REDIS_KEY_PREFIX_PATTERN } from "./cache/redis-keys";
 import { parseTrustedProxyCidrs } from "./network/client-ip";
 import { resolveSmtpPassword } from "./email/smtp-password";
+import { processRole } from "./process-role";
 
 const emptyToUndefined = <T extends z.ZodTypeAny>(schema: T) =>
   z.preprocess((value) => {
@@ -227,30 +228,9 @@ const envSchema = z
     MINIO_ROOT_PASSWORD: optionalString,
   })
   .superRefine((data, ctx) => {
-    // Single sign-on is all or nothing: a half-set login system is a typo.
-    const oidc = [
-      ["OIDC_ISSUER", data.OIDC_ISSUER],
-      ["OIDC_CLIENT_ID", data.OIDC_CLIENT_ID],
-      ["OIDC_CLIENT_SECRET", data.OIDC_CLIENT_SECRET],
-    ] as const;
-    if (oidc.some(([, value]) => value) && !oidc.every(([, value]) => value)) {
-      for (const [name, value] of oidc) {
-        if (!value)
-          ctx.addIssue({
-            code: z.ZodIssueCode.custom,
-            path: [name],
-            message: `${name} is required when single sign-on is configured (OIDC_ISSUER, OIDC_CLIENT_ID and OIDC_CLIENT_SECRET go together).`,
-          });
-      }
-    }
-
     const validateProductionRuntime =
       data.NODE_ENV === "production" &&
       process.env.MEMORIA_BUILD_PHASE !== "true";
-
-    // Mail is required in production only; staging warns after parsing.
-    const requireMail =
-      validateProductionRuntime && data.DEPLOYMENT_STAGE !== "staging";
 
     if (validateProductionRuntime) {
       const securitySecrets = [
@@ -313,6 +293,41 @@ const envSchema = z
       });
     }
 
+    if (data.MODEL_CREDENTIAL_ENCRYPTION_KEY === data.AUTH_SECRET) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["MODEL_CREDENTIAL_ENCRYPTION_KEY"],
+        message:
+          "MODEL_CREDENTIAL_ENCRYPTION_KEY must be distinct from AUTH_SECRET.",
+      });
+    }
+
+    // The sync process reads sessions and canvases: the database, Redis and
+    // the auth settings above. It sends no mail, stores no files, calls no AI
+    // service and has no operations routes, so it must not need their secrets.
+    if (processRole() === "sync") return;
+
+    // Single sign-on is all or nothing: a half-set login system is a typo.
+    const oidc = [
+      ["OIDC_ISSUER", data.OIDC_ISSUER],
+      ["OIDC_CLIENT_ID", data.OIDC_CLIENT_ID],
+      ["OIDC_CLIENT_SECRET", data.OIDC_CLIENT_SECRET],
+    ] as const;
+    if (oidc.some(([, value]) => value) && !oidc.every(([, value]) => value)) {
+      for (const [name, value] of oidc) {
+        if (!value)
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            path: [name],
+            message: `${name} is required when single sign-on is configured (OIDC_ISSUER, OIDC_CLIENT_ID and OIDC_CLIENT_SECRET go together).`,
+          });
+      }
+    }
+
+    // Mail is required in production only; staging warns after parsing.
+    const requireMail =
+      validateProductionRuntime && data.DEPLOYMENT_STAGE !== "staging";
+
     if (
       validateProductionRuntime &&
       data.UPLOAD_STORAGE !== "s3" &&
@@ -358,15 +373,6 @@ const envSchema = z
         path: ["MODEL_CREDENTIAL_ENCRYPTION_KEY"],
         message:
           "MODEL_CREDENTIAL_ENCRYPTION_KEY of at least 32 characters is required in production.",
-      });
-    }
-
-    if (data.MODEL_CREDENTIAL_ENCRYPTION_KEY === data.AUTH_SECRET) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ["MODEL_CREDENTIAL_ENCRYPTION_KEY"],
-        message:
-          "MODEL_CREDENTIAL_ENCRYPTION_KEY must be distinct from AUTH_SECRET.",
       });
     }
 

@@ -172,4 +172,81 @@ describe("AgentControlCenter actionable lists", () => {
     ).toBeTruthy();
     expect(screen.queryByText("resolved suggestion 0")).toBeNull();
   });
+
+  it("offers an interrupted run again and leaves a running one alone", async () => {
+    openSuggestions = [
+      {
+        ...suggestion("cut", "EXECUTING", "call the other service"),
+        kind: "EXTERNAL_ACTION",
+        interrupted: true,
+      } as (typeof openSuggestions)[number],
+      suggestion("busy", "EXECUTING", "still running"),
+    ];
+    renderCenter();
+
+    expect(await screen.findByText("interrupted")).toBeTruthy();
+    expect(
+      screen.getByText(/may still have reached the other service/),
+    ).toBeTruthy();
+    const button = (name: string, index: number) =>
+      screen.getAllByRole("button", { name })[index] as HTMLButtonElement;
+    expect(button("Approve", 0).disabled).toBe(false);
+    expect(button("Reject", 0).disabled).toBe(false);
+    expect(button("Execute", 0).disabled).toBe(true);
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Load more suggestions" }),
+    );
+    expect(await screen.findByText("still running")).toBeTruthy();
+    expect(button("Approve", 1).disabled).toBe(true);
+    expect(button("Reject", 1).disabled).toBe(true);
+  });
+
+  it.each([
+    ["a run that wrote nothing", {}, /Approve it to try again/, false],
+    [
+      "a run that may have written",
+      { mayHaveFinished: true },
+      /may already have been made: check your canvases before you approve/,
+      false,
+    ],
+    [
+      "an expired run",
+      { expiresAt: "2026-01-02T00:00:00.000Z" },
+      /has expired and cannot be approved again/,
+      true,
+    ],
+    [
+      "an expired run that may have written",
+      { mayHaveFinished: true, expiresAt: "2026-01-02T00:00:00.000Z" },
+      /check your canvases\. The suggestion has expired/,
+      true,
+    ],
+    [
+      "an expired webhook",
+      { kind: "EXTERNAL_ACTION", expiresAt: "2026-01-02T00:00:00.000Z" },
+      /check there\. The suggestion has expired/,
+      true,
+    ],
+  ])("says what to do about %s", async (_case, extra, text, approveOff) => {
+    openSuggestions = [
+      {
+        ...suggestion("cut", "EXECUTING", "file the note"),
+        interrupted: true,
+        ...extra,
+      } as (typeof openSuggestions)[number],
+    ];
+    renderCenter();
+
+    const alert = await screen.findByText(text);
+    if (approveOff) expect(alert.textContent).not.toMatch(/approve it/i);
+    expect(
+      (screen.getByRole("button", { name: "Approve" }) as HTMLButtonElement)
+        .disabled,
+    ).toBe(approveOff);
+    expect(
+      (screen.getByRole("button", { name: "Reject" }) as HTMLButtonElement)
+        .disabled,
+    ).toBe(false);
+  });
 });

@@ -3,6 +3,7 @@ import {
   type OutboxJob,
   type PrismaClient,
 } from "@/generated/prisma/client";
+import { closeAbandonedAccountExports } from "@/lib/account-export/abandoned";
 import { enqueueOutboxJob } from "@/lib/outbox/enqueue";
 import { lockCanvasForMutation } from "@/lib/canvas/mutation-lock";
 import { purgeCanvas } from "@/lib/canvas/purge-canvas";
@@ -244,6 +245,8 @@ export function createMaintenanceRetentionHandler(
         signal: context?.signal,
       },
     );
+    // For owners who do not come back to look at their export.
+    await closeAbandonedAccountExports(prisma);
     const outboxCutoff = new Date(
       Date.now() - COMPLETED_OUTBOX_RETENTION_DAYS * 86_400_000,
     );

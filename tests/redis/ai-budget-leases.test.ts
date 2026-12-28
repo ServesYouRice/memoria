@@ -16,7 +16,9 @@ import {
 import Redis from "ioredis";
 import { closeRedisConnection } from "@/lib/cache/redis-client";
 import {
+  AI_THINKING_TOKENS,
   getAiUsage,
+  reserveThinkingTokens,
   resetAiBudgetForTests,
   runBudgetedAi,
 } from "@/lib/ai/budget";
@@ -101,5 +103,28 @@ describe("AI concurrency leases on Redis", () => {
     ).resolves.toMatchObject({ value: "after" });
     // A normal release frees its slot at once.
     expect((await getAiUsage(userId)).activeRequests).toBe(0);
+  });
+
+  it("keeps the daily limit when models that think run at the same time", async () => {
+    const perCall = AI_THINKING_TOKENS + 10;
+    const limit = 3 * perCall + 200;
+    vi.stubEnv("AI_MAX_CONCURRENT_PER_USER", "50");
+    vi.stubEnv("AI_DAILY_TOKEN_BUDGET", String(limit));
+    const results = await Promise.allSettled(
+      Array.from({ length: 12 }, () =>
+        runBudgetedAi(
+          userId,
+          { prompt: "1234", maxOutputTokens: 9 },
+          reserveThinkingTokens,
+        ),
+      ),
+    );
+    const granted = results.filter((r) => r.status === "fulfilled").length;
+    expect(granted).toBe(3);
+    const usage = await getAiUsage(userId);
+    // What a refused call had reserved is given back.
+    expect(usage.tokensUsed).toBe(3 * perCall);
+    expect(usage.tokensUsed).toBeLessThanOrEqual(limit);
+    expect(usage.activeRequests).toBe(0);
   });
 });

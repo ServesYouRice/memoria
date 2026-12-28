@@ -27,7 +27,9 @@ const GEMINI_THINKING_MODEL = /^(models\/)?gemini-(2\.5|[3-9]|helium)/i;
  * allows that and for little where it does not. OpenRouter and self-hosted
  * servers get nothing: what the model behind them accepts is unknown.
  */
-function reasoningEffort(config: AiProviderConfig): "none" | "low" | undefined {
+function reasoningEffort(
+  config: Pick<AiProviderConfig, "provider" | "model">,
+): "none" | "low" | undefined {
   const { provider, model } = config;
   if (provider === ModelProvider.OPENAI) {
     if (OPENAI_FIXED_EFFORT_MODEL.test(model)) return undefined;
@@ -39,6 +41,20 @@ function reasoningEffort(config: AiProviderConfig): "none" | "low" | undefined {
     if (GEMINI_THINKING_MODEL.test(model)) return "low";
   }
   return undefined;
+}
+
+/**
+ * Models with thinking that has no off switch: those that get the effort
+ * "low", and OpenAI's "pro" and "codex" models. Unknown for OpenRouter and
+ * self-hosted servers, so never claimed there.
+ */
+function alwaysThinks(model: string, provider: ModelProvider): boolean {
+  return (
+    reasoningEffort({ provider, model }) === "low" ||
+    (provider === ModelProvider.OPENAI &&
+      OPENAI_REASONING_MODEL.test(model) &&
+      /-(pro|codex)\b/i.test(model))
+  );
 }
 
 /** The answer's token limit, and the effort that leaves room for it. */
@@ -120,6 +136,7 @@ export const openAiCompatibleAdapter: AiProviderAdapter = {
     readImage: true,
     embeddings: true,
   },
+  alwaysThinks,
   async generateText(config, request) {
     const isOpenAi = config.provider === ModelProvider.OPENAI;
     const reasoning = isOpenAi && OPENAI_REASONING_MODEL.test(config.model);

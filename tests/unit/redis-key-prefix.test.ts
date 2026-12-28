@@ -14,7 +14,9 @@ vi.mock("ioredis", () => ({
     on() {
       return this;
     }
+    status = "ready";
     async quit() {}
+    disconnect() {}
   },
 }));
 

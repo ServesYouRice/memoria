@@ -1,6 +1,7 @@
 import { ServiceUnavailableError } from "@/lib/errors";
 import { createLogger } from "@/lib/logger";
 import { getProviderSlot } from "@/lib/agents/providers";
+import { reserveThinkingTokens } from "./budget";
 import { AiAnswerLimitError, AiProviderError } from "./errors";
 import {
   assertSafeAiBaseUrl,
@@ -42,15 +43,23 @@ async function assertUsableBaseUrl(resolved: ResolvedAiProvider) {
   resolved.pinnedIp = await assertSafeAiBaseUrl(resolved.baseUrl);
 }
 
+/** Room for thinking on top of the answer, for models that always think. */
+async function thinkingRoom(resolved: ResolvedAiProvider): Promise<number> {
+  return resolved.adapter.alwaysThinks(resolved.model, resolved.provider)
+    ? reserveThinkingTokens()
+    : 0;
+}
+
 export async function generateText(options: GenerateOptions): Promise<string> {
   const resolved = await resolveAiProvider(options.userId);
   await assertUsableBaseUrl(resolved);
+  const thinking = await thinkingRoom(resolved);
   try {
     return await resolved.adapter.generateText(resolved, {
       prompt: options.prompt,
       system: options.system || DEFAULT_SYSTEM_PROMPT,
       temperature: options.temperature ?? 0.7,
-      maxTokens: options.maxTokens ?? 500,
+      maxTokens: (options.maxTokens ?? 500) + thinking,
       ...(options.history?.length ? { history: options.history } : {}),
       signal: options.signal,
     });
@@ -150,13 +159,14 @@ export async function readImageText(
   if (!resolved.capabilities.readImage || !resolved.adapter.readImage)
     throw new AiCapabilityError("readImage");
   await assertUsableBaseUrl(resolved);
+  const thinking = await thinkingRoom(resolved);
   try {
     return await resolved.adapter.readImage(resolved, {
       image: options.image,
       mimeType: options.mimeType,
       prompt: options.prompt,
       system: options.system,
-      maxTokens: options.maxTokens,
+      maxTokens: options.maxTokens + thinking,
       signal: options.signal,
     });
   } catch (error) {

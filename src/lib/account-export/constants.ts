@@ -61,3 +61,11 @@ export function accountExportTimeoutMs(): number {
     ACCOUNT_EXPORT_TIMEOUT_DEFAULT_MS,
   );
 }
+
+/**
+ * How long a started attempt may still be alive: twice its deadline, and at
+ * least a minute.
+ */
+export function accountExportStaleWindowMs(): number {
+  return Math.max(accountExportTimeoutMs() * 2, 60_000);
+}

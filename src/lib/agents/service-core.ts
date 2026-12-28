@@ -37,6 +37,14 @@ import {
 import { assertCanvasItemCapacity } from "@/lib/policy/capacity";
 import { ARCHIVE_OPERATION, revertArchivedItem } from "@/lib/services/archive";
 import { assertCanvasScope } from "@/lib/agents/policy";
+import {
+  completeClaimedSuggestionTx,
+  heldClaimWhere,
+  interruptedClaimWhere,
+  isInterruptedClaim,
+  payloadWithClaim,
+  type SuggestionClaim,
+} from "@/lib/agents/suggestion-claim";
 import { requirePollsEnabled } from "@/lib/polls/availability";
 
 function toJsonValue(value: unknown): Prisma.InputJsonValue {
@@ -63,6 +71,8 @@ export interface ActorContext {
   agentProfileId: string;
   integrationAccountId?: string | null;
   modelCredentialId?: string | null;
+  /** The claimed suggestion this write carries out; it commits EXECUTED. */
+  claimedSuggestionId?: string | null;
 }
 
 export interface AgentItemWriteData {
@@ -269,6 +279,7 @@ export async function createSuggestionRecordTx(
 async function completeChangeSetTx(
   tx: Prisma.TransactionClient,
   input: {
+    actor: ActorContext;
     agentActionId: string;
     changeSetId: string;
   },
@@ -289,6 +300,7 @@ async function completeChangeSetTx(
       status: AgentActionStatus.COMPLETED,
     },
   });
+  await completeClaimedSuggestionTx(tx, input.actor);
 }
 
 /**
@@ -606,6 +618,7 @@ export async function createCanvasItemWrite(input: {
     });
 
     await completeChangeSetTx(tx, {
+      actor: input.actor,
       agentActionId: agentAction.id,
       changeSetId: changeSet.id,
     });
@@ -767,6 +780,7 @@ export async function createCanvasItemBatchWrite(input: {
     });
 
     await completeChangeSetTx(tx, {
+      actor: input.actor,
       agentActionId: agentAction.id,
       changeSetId: changeSet.id,
     });
@@ -849,6 +863,7 @@ export async function createCanvasItemComment(input: {
     });
 
     await completeChangeSetTx(tx, {
+      actor: input.actor,
       agentActionId: agentAction.id,
       changeSetId: changeSet.id,
     });
@@ -950,6 +965,7 @@ export async function createKnowledgeEntityWrite(input: {
     });
 
     await completeChangeSetTx(tx, {
+      actor: input.actor,
       agentActionId: agentAction.id,
       changeSetId: changeSet.id,
     });
@@ -1068,6 +1084,7 @@ export async function createKnowledgeRelationWrite(input: {
     });
 
     await completeChangeSetTx(tx, {
+      actor: input.actor,
       agentActionId: agentAction.id,
       changeSetId: changeSet.id,
     });
@@ -1092,7 +1109,11 @@ async function readOwnedSuggestion(userId: string, suggestionId: string) {
 
 async function expireOpenSuggestion(userId: string, suggestionId: string) {
   await prisma.suggestion.updateMany({
-    where: { id: suggestionId, userId, status: SuggestionStatus.OPEN },
+    where: {
+      id: suggestionId,
+      userId,
+      OR: [{ status: SuggestionStatus.OPEN }, interruptedClaimWhere()],
+    },
     data: {
       status: SuggestionStatus.EXPIRED,
       actedAt: new Date(),
@@ -1103,7 +1124,9 @@ async function expireOpenSuggestion(userId: string, suggestionId: string) {
 /**
  * Approval and rejection are compare-and-set transitions: the write only
  * applies while the row is still in an allowed source status, so a slow
- * request cannot move an EXECUTING, EXECUTED or REJECTED suggestion back.
+ * request cannot move a running, EXECUTED or REJECTED suggestion back. An
+ * interrupted run (suggestion-claim.ts) is open again to the owner: only
+ * they can tell whether a webhook that may have arrived should be repeated.
  */
 export async function approveSuggestion(input: {
   userId: string;
@@ -1112,7 +1135,10 @@ export async function approveSuggestion(input: {
   const assertApprovable = async (
     suggestion: Awaited<ReturnType<typeof readOwnedSuggestion>>,
   ) => {
-    if (suggestion.status !== SuggestionStatus.OPEN) {
+    if (
+      suggestion.status !== SuggestionStatus.OPEN &&
+      !isInterruptedClaim(suggestion)
+    ) {
       throw new BadRequestError("Only open suggestions can be approved.");
     }
     if (suggestion.expiresAt <= new Date()) {
@@ -1129,7 +1155,7 @@ export async function approveSuggestion(input: {
     where: {
       id: input.suggestionId,
       userId: input.userId,
-      status: SuggestionStatus.OPEN,
+      OR: [{ status: SuggestionStatus.OPEN }, interruptedClaimWhere()],
       expiresAt: { gt: new Date() },
     },
     data: {
@@ -1161,7 +1187,10 @@ export async function rejectSuggestion(input: {
     input.userId,
     input.suggestionId,
   );
-  if (!rejectable.includes(suggestion.status)) {
+  if (
+    !rejectable.includes(suggestion.status) &&
+    !isInterruptedClaim(suggestion)
+  ) {
     throw notRejectable();
   }
 
@@ -1169,7 +1198,7 @@ export async function rejectSuggestion(input: {
     where: {
       id: input.suggestionId,
       userId: input.userId,
-      status: { in: rejectable },
+      OR: [{ status: { in: rejectable } }, interruptedClaimWhere()],
     },
     data: {
       status: SuggestionStatus.REJECTED,
@@ -1184,16 +1213,10 @@ export async function rejectSuggestion(input: {
   return current;
 }
 
-export async function markSuggestionExecuted(input: {
-  userId: string;
-  suggestionId: string;
-}) {
+/** Marks the suggestion this claim holds EXECUTED; a no-op once it is. */
+export async function markSuggestionExecuted(claim: SuggestionClaim) {
   return prisma.suggestion.updateMany({
-    where: {
-      id: input.suggestionId,
-      userId: input.userId,
-      status: SuggestionStatus.EXECUTING,
-    },
+    where: heldClaimWhere(claim),
     data: {
       status: SuggestionStatus.EXECUTED,
       actedAt: new Date(),
@@ -1203,19 +1226,12 @@ export async function markSuggestionExecuted(input: {
 
 /**
  * Returns a claimed suggestion to APPROVED after its internal write failed
- * and rolled back. Conditional on EXECUTING, so it never revives a row that
- * finished or was rejected meanwhile.
+ * and rolled back. Conditional on this very claim, so it never revives a row
+ * that finished or was rejected meanwhile, nor one a later run has claimed.
  */
-export async function releaseSuggestionClaim(input: {
-  userId: string;
-  suggestionId: string;
-}) {
+export async function releaseSuggestionClaim(claim: SuggestionClaim) {
   return prisma.suggestion.updateMany({
-    where: {
-      id: input.suggestionId,
-      userId: input.userId,
-      status: SuggestionStatus.EXECUTING,
-    },
+    where: heldClaimWhere(claim),
     data: {
       status: SuggestionStatus.APPROVED,
       actedAt: new Date(),
@@ -1226,7 +1242,12 @@ export async function releaseSuggestionClaim(input: {
 export async function claimSuggestionForExecution(input: {
   userId: string;
   suggestionId: string;
-}) {
+}): Promise<SuggestionClaim> {
+  const stored = await prisma.suggestion.findFirst({
+    where: { id: input.suggestionId, userId: input.userId },
+    select: { payload: true },
+  });
+  const claimedAt = new Date();
   const claimed = await prisma.suggestion.updateMany({
     where: {
       id: input.suggestionId,
@@ -1236,7 +1257,8 @@ export async function claimSuggestionForExecution(input: {
     },
     data: {
       status: SuggestionStatus.EXECUTING,
-      actedAt: new Date(),
+      actedAt: claimedAt,
+      payload: payloadWithClaim(stored?.payload, claimedAt),
     },
   });
 
@@ -1245,6 +1267,7 @@ export async function claimSuggestionForExecution(input: {
       "Suggestion is expired, already executing, or already executed.",
     );
   }
+  return { ...input, claimedAt };
 }
 
 export { executeExternalWebhook } from "@/lib/agents/external-webhook-service";
