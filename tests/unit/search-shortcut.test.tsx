@@ -30,7 +30,11 @@ vi.mock("next/link", () => ({
 }));
 vi.mock("next/navigation", () => ({
   usePathname: () => mocks.pathname,
-  useRouter: () => ({ push: mocks.push, replace: mocks.replace }),
+  useRouter: () => ({
+    push: mocks.push,
+    replace: mocks.replace,
+    prefetch: vi.fn(),
+  }),
   useSearchParams: () => new URLSearchParams(),
 }));
 vi.mock("@/lib/auth-client", () => ({
@@ -56,8 +60,8 @@ vi.mock("@/lib/hooks/use-agent-control", () => ({
 }));
 
 import { AppShell } from "@/components/layout/AppShell";
-import { SearchContent } from "@/app/search/SearchContent";
-import { SEARCH_INPUT_ID } from "@/app/search/search-input-id";
+import { SearchContent } from "@/app/(signed-in)/search/SearchContent";
+import { SEARCH_INPUT_ID } from "@/app/(signed-in)/search/search-input-id";
 
 function renderShell(children: React.ReactNode) {
   const client = new QueryClient({

@@ -102,5 +102,11 @@ ignoredOptionalDependencies:
 # domutils 4 no longer re-exports domhandler's isTag and its like, which
 # cheerio-select 2.1.0 hands to css-select. The patch adds that one line back.
 # Drop it with the domutils override once cheerio asks for domutils 4 itself.
+#
+# sonner adds its styles as a <style> element without the nonce, which the
+# Content-Security-Policy blocks, so pop-up messages came out as plain text. The
+# patch takes that out; src/app/layout.tsx loads the same rules from
+# sonner/dist/styles.css. Drop it once sonner takes a nonce or stops doing so.
 patchedDependencies:
   domutils@4.1.2: patches/domutils@4.1.2.patch
+  sonner@2.0.8: patches/sonner@2.0.8.patch

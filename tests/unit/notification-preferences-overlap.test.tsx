@@ -15,7 +15,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const fetchMock = vi.hoisted(() => ({ apiFetch: vi.fn() }));
 vi.mock("@/lib/api/fetch-client", () => ({ apiFetch: fetchMock.apiFetch }));
 
-import { NotificationPreferences } from "@/app/settings/NotificationPreferences";
+import { NotificationPreferences } from "@/app/(signed-in)/settings/NotificationPreferences";
 
 type Pref = { type: string; inAppEnabled: boolean; emailEnabled: boolean };
 

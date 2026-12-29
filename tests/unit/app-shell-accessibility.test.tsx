@@ -14,6 +14,7 @@ const navigationMocks = vi.hoisted(() => ({
   push: vi.fn(),
   unread: 3,
   signedIn: true,
+  pathname: "/dashboard",
 }));
 
 vi.mock("next/link", () => ({
@@ -29,8 +30,8 @@ vi.mock("next/link", () => ({
 }));
 
 vi.mock("next/navigation", () => ({
-  usePathname: () => "/dashboard",
-  useRouter: () => ({ push: navigationMocks.push }),
+  usePathname: () => navigationMocks.pathname,
+  useRouter: () => ({ push: navigationMocks.push, prefetch: vi.fn() }),
 }));
 
 vi.mock("@/lib/auth-client", () => ({
@@ -59,6 +60,7 @@ afterEach(() => {
   navigationMocks.push.mockReset();
   navigationMocks.unread = 3;
   navigationMocks.signedIn = true;
+  navigationMocks.pathname = "/dashboard";
 });
 
 describe("authenticated application shell", () => {
@@ -187,6 +189,39 @@ describe("authenticated application shell", () => {
     expect(
       within(column).getByRole("heading", { name: "Settings" }),
     ).toBeTruthy();
+  });
+});
+
+describe("focus after a page change", () => {
+  const shell = (page: React.ReactNode) => <AppShell>{page}</AppShell>;
+
+  it("moves from the pressed link to the new page and keeps the bar", () => {
+    const { rerender } = render(shell(<h1>Canvases</h1>));
+    expect(document.activeElement).toBe(document.body);
+    const bar = screen.getByRole("banner");
+    const link = within(
+      screen.getByRole("navigation", { name: "Primary navigation" }),
+    ).getByRole("link", { name: "Trash" });
+    link.focus();
+
+    navigationMocks.pathname = "/trash";
+    rerender(shell(<h1>Trash</h1>));
+
+    expect(document.activeElement).toBe(screen.getByRole("main"));
+    expect(screen.getByRole("banner")).toBe(bar);
+    expect(link.isConnected).toBe(true);
+  });
+
+  it("leaves the focus alone in a field of the new page or on the same page", () => {
+    const { rerender } = render(shell(<h1>Canvases</h1>));
+    const menu = screen.getByRole("button", { name: "Account menu" });
+    menu.focus();
+    rerender(shell(<h1>Canvases, loaded</h1>));
+    expect(document.activeElement).toBe(menu);
+
+    navigationMocks.pathname = "/search";
+    rerender(shell(<input autoFocus aria-label="Search field" />));
+    expect(document.activeElement).toBe(screen.getByLabelText("Search field"));
   });
 });
 

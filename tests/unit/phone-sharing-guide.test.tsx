@@ -33,7 +33,10 @@ import {
   memoriaAddress,
   phoneSharingGuide,
 } from "@/lib/guides/phone-sharing";
-import { ApiKeysContent, PHONE_KEY_NAME } from "@/app/api-keys/ApiKeysContent";
+import {
+  ApiKeysContent,
+  PHONE_KEY_NAME,
+} from "@/app/(signed-in)/api-keys/ApiKeysContent";
 import {
   ShareTargetContent,
   isAppleMobile,

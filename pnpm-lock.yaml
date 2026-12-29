@@ -32,6 +32,7 @@ overrides:
 
 patchedDependencies:
   domutils@4.1.2: 9a5e776097eef636f7586d9ed3f326b35429af8e70c6cdc2486653d3679edad5
+  sonner@2.0.8: 8123ab7ab9bd5afb784ff7fd85b9cd6b2fd83c792148131c6edd923a7ca88fe7
 
 importers:
 
@@ -216,7 +217,7 @@ importers:
         version: 19.3.2(@types/react@19.3.4)(konva@10.14.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       sonner:
         specifier: ^2.0.8
-        version: 2.0.8(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+        version: 2.0.8(patch_hash=8123ab7ab9bd5afb784ff7fd85b9cd6b2fd83c792148131c6edd923a7ca88fe7)(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       use-image:
         specifier: ^1.1.4
         version: 1.1.4(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -12631,7 +12632,7 @@ snapshots:
     dependencies:
       atomic-sleep: 1.0.0
 
-  sonner@2.0.8(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1):
+  sonner@2.0.8(patch_hash=8123ab7ab9bd5afb784ff7fd85b9cd6b2fd83c792148131c6edd923a7ca88fe7)(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1):
     dependencies:
       react: 19.3.1
       react-dom: 19.3.1(react@19.3.1)

@@ -30,7 +30,7 @@ vi.mock("next/link", () => ({
   ),
 }));
 
-import { TrashContent } from "@/app/trash/TrashContent";
+import { TrashContent } from "@/app/(signed-in)/trash/TrashContent";
 
 const tripCanvas = {
   id: "c-trips",

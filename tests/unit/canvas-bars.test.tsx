@@ -4,7 +4,13 @@
  * or accessible names, and each one still does its job.
  */
 import React from "react";
-import { render, screen, cleanup, fireEvent } from "@testing-library/react";
+import {
+  act,
+  render,
+  screen,
+  cleanup,
+  fireEvent,
+} from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { CanvasAddBar } from "@/features/canvas/components/CanvasAddBar";
 import {
@@ -13,6 +19,7 @@ import {
   zoomedOut,
 } from "@/features/canvas/components/CanvasViewControls";
 import { VIEW_MODES } from "@/features/canvas/components/CanvasHeader";
+import { AppThemeProvider } from "@/lib/theme-context";
 import { useCanvasStore } from "@/stores/canvasStore";
 
 afterEach(() => {
@@ -21,6 +28,33 @@ afterEach(() => {
 });
 
 describe("add bar", () => {
+  it("takes a tool's tooltip away as soon as the pointer leaves", () => {
+    vi.useFakeTimers();
+    try {
+      render(
+        <AppThemeProvider>
+          <CanvasAddBar
+            onAddNote={vi.fn()}
+            onAddLink={vi.fn()}
+            onAddImage={vi.fn()}
+          />
+        </AppThemeProvider>,
+      );
+      const select = screen.getByRole("button", { name: "Select" });
+      for (let visit = 0; visit < 2; visit++) {
+        fireEvent.mouseOver(select);
+        act(() => vi.advanceTimersByTime(500));
+        expect(screen.getByRole("tooltip").textContent).toContain("Select");
+        fireEvent.mouseLeave(select);
+        // No fade: pointed at again during one, it came back out of place.
+        act(() => vi.advanceTimersByTime(1));
+        expect(screen.queryByRole("tooltip")).toBeNull();
+      }
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("shows a labelled button for each tool and item", () => {
     render(
       <CanvasAddBar

@@ -22,6 +22,7 @@ import {
 } from "@/lib/theme-preference";
 import "@fontsource-variable/figtree";
 import "@fontsource-variable/bricolage-grotesque";
+import "sonner/dist/styles.css";
 import "./tiptap.css";
 
 export const viewport: Viewport = {

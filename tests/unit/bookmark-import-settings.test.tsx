@@ -16,7 +16,7 @@ import {
   BookmarkImportSettings,
   ImportResult,
   type ImportStatus,
-} from "@/app/settings/BookmarkImportSettings";
+} from "@/app/(signed-in)/settings/BookmarkImportSettings";
 
 afterEach(() => {
   cleanup();

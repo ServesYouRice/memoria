@@ -17,7 +17,7 @@ vi.mock("sonner", () => ({
   toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() },
 }));
 
-import { RegistrationInviteSettings } from "@/app/settings/RegistrationInviteSettings";
+import { RegistrationInviteSettings } from "@/app/(signed-in)/settings/RegistrationInviteSettings";
 
 const pending = {
   id: "cinvite1",

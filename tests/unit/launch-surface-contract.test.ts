@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
@@ -54,6 +54,45 @@ describe("canvas route composition", () => {
     expect(shell).toContain('href="#main-content"');
     expect(shell).toContain('aria-label="Primary navigation"');
     expect(shell).toContain('aria-current={isActive(item.href) ? "page"');
+  });
+
+  it("keeps the shell in the layout, with a placeholder for every page", () => {
+    // A page that renders the shell itself takes the top bar away while the
+    // next one loads (IMP-159).
+    const group = resolve(process.cwd(), "src/app/(signed-in)");
+    expect(source("src/app/(signed-in)/layout.tsx")).toContain("<AppShell>");
+    const routes = readdirSync(group, { withFileTypes: true })
+      .filter((entry) => entry.isDirectory())
+      .map((entry) => entry.name);
+    expect(routes).toEqual(
+      expect.arrayContaining(["dashboard", "search", "settings", "trash"]),
+    );
+    for (const route of routes) {
+      expect(
+        source(`src/app/(signed-in)/${route}/loading.tsx`),
+        route,
+      ).toContain("<RouteLoadingSkeleton>");
+      const page = route === "settings" ? "settings/[[...section]]" : route;
+      expect(
+        source(`src/app/(signed-in)/${page}/page.tsx`),
+        route,
+      ).not.toContain("AppShell");
+    }
+  });
+
+  it("loads the pop-up styles from a file, not from a style element", () => {
+    // The Content-Security-Policy blocks a <style> element without the nonce.
+    expect(source("src/app/layout.tsx")).toContain(
+      'import "sonner/dist/styles.css"',
+    );
+    expect(source("src/components/RichTextEditor.tsx")).toContain(
+      "injectCSS: false",
+    );
+    for (const file of ["index.mjs", "index.js"]) {
+      expect(source(`node_modules/sonner/dist/${file}`), file).not.toContain(
+        "createElement('style')",
+      );
+    }
   });
 
   it("uses programmatic, mobile-safe share confirmations", () => {
@@ -126,7 +165,7 @@ describe("selected app theme owns non-MUI CSS", () => {
 describe("keyboard submission contracts", () => {
   it.each([
     "src/features/dashboard/components/DashboardContent.tsx",
-    "src/app/workspaces/WorkspacesPageClient.tsx",
+    "src/app/(signed-in)/workspaces/WorkspacesPageClient.tsx",
     "src/features/canvas/components/AIDialog.tsx",
     "src/features/canvas/components/WhisperMode.tsx",
   ])("guards async Enter submissions in %s", (path) => {

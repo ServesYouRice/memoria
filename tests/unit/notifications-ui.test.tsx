@@ -35,8 +35,8 @@ vi.mock("@/lib/hooks/use-notifications", () => ({
   useUpdateNotificationPreference: hookMocks.useUpdateNotificationPreference,
 }));
 
-import { NotificationsContent } from "@/app/notifications/NotificationsContent";
-import { NotificationPreferences } from "@/app/settings/NotificationPreferences";
+import { NotificationsContent } from "@/app/(signed-in)/notifications/NotificationsContent";
+import { NotificationPreferences } from "@/app/(signed-in)/settings/NotificationPreferences";
 
 afterEach(cleanup);
 
