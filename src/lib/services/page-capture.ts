@@ -31,7 +31,7 @@ import { ApiError, NotFoundError } from "@/lib/errors";
 import { deferWhileCanvasInTrash } from "@/lib/canvas/trashed-canvas-jobs";
 import { createLogger } from "@/lib/logger";
 import { enqueueOutboxJobs } from "@/lib/outbox/enqueue";
-import type { OutboxHandler } from "@/lib/outbox/types";
+import { isLastAttempt, type OutboxHandler } from "@/lib/outbox/types";
 import { RESOURCE_BUDGETS } from "@/lib/policy/resource-budgets";
 import {
   UploadNotPendingError,
@@ -132,7 +132,7 @@ async function storeCaptureFile(
     captureId: string;
     kind: PageCaptureKind;
     bytes: Buffer;
-    finalAttempt: boolean;
+    lastAttempt: () => boolean;
     signal?: AbortSignal;
   },
 ): Promise<string | null> {
@@ -183,7 +183,7 @@ async function storeCaptureFile(
   } catch (error) {
     // A retry finds the PENDING reservation and writes again; the last try
     // gives its quota back.
-    if (input.finalAttempt) {
+    if (input.lastAttempt()) {
       await failUploadReservation(prisma, asset.id, "capture_write_failed");
     }
     throw error;
@@ -280,7 +280,7 @@ export function createPageCaptureHandler(
     context?.signal.throwIfAborted();
     if (!result.image && !result.pdf) return;
 
-    const finalAttempt = job.attempts >= job.maxAttempts;
+    const lastAttempt = () => isLastAttempt(job, context?.signal);
     const files: Array<[PageCaptureKind, Buffer | null]> = [
       ["image", result.image],
       ["pdf", result.pdf],
@@ -298,7 +298,7 @@ export function createPageCaptureHandler(
         captureId,
         kind,
         bytes,
-        finalAttempt,
+        lastAttempt,
         signal: context?.signal,
       });
     }

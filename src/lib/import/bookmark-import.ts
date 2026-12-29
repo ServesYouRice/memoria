@@ -29,7 +29,11 @@ import { findOpenSlot } from "@/lib/agents/inbox";
 import { assertCanvasCapacity, canvasItemRoom } from "@/lib/policy/capacity";
 import { parseCanvasItemContent } from "@/lib/validation/canvas-item";
 import { enqueueOutboxJob } from "@/lib/outbox/enqueue";
-import { OutboxDeferError, type OutboxHandler } from "@/lib/outbox/types";
+import {
+  OutboxDeferError,
+  isLastAttempt,
+  type OutboxHandler,
+} from "@/lib/outbox/types";
 import {
   existingFor,
   findExistingLinks,
@@ -398,7 +402,7 @@ export function createBookmarkImportHandler(db: PrismaClient): OutboxHandler {
       }
     } catch (error) {
       if (error instanceof OutboxDeferError) throw error;
-      if (job.attempts >= job.maxAttempts) {
+      if (isLastAttempt(job, context?.signal)) {
         await db.bookmarkImport.updateMany({
           where: {
             id: importId,

@@ -4,6 +4,7 @@ import { closeRedisConnection } from "../src/lib/cache/redis-client";
 import { prisma } from "../src/lib/db";
 import { runOutboxWorker } from "../src/lib/outbox/worker";
 import { readOutboxQueueAges } from "../src/lib/outbox/repository";
+import { stopSignal } from "../src/lib/operations/worker-stop";
 import { createLogger } from "../src/lib/logger";
 import { createHeartbeat } from "./lib/heartbeat.mjs";
 import { createUploadDeleteHandler } from "../src/lib/uploads/outbox-handler";
@@ -112,12 +113,10 @@ import {
   createVideoTranscriptHandler,
 } from "../src/lib/video/video-items";
 
+const signal = stopSignal("outbox-worker");
+
 // IMP-151: OTLP traces and metrics, off unless an endpoint is set.
 await startTelemetry("memoria-worker");
-
-const controller = new AbortController();
-process.once("SIGINT", () => controller.abort());
-process.once("SIGTERM", () => controller.abort());
 
 const logger = createLogger("outbox-worker");
 let queueObservation: Promise<void> | undefined;
@@ -138,7 +137,7 @@ const queueTimer = setInterval(() => {
     });
 }, 30_000);
 queueTimer.unref();
-controller.signal.addEventListener("abort", () => clearInterval(queueTimer), {
+signal.addEventListener("abort", () => clearInterval(queueTimer), {
   once: true,
 });
 
@@ -188,7 +187,7 @@ await runOutboxWorker({
     // Off unless VIDEO_TRANSCRIPT_FETCH=true (IMP-114, DEC-018).
     [VIDEO_TRANSCRIPT_JOB]: createVideoTranscriptHandler(prisma),
   },
-  signal: controller.signal,
+  signal,
   leaseMs: Number(process.env.OUTBOX_LEASE_MS || 30_000),
   handlerTimeoutMs: Number(process.env.OUTBOX_HANDLER_TIMEOUT_MS || 15_000),
   handlerTimeoutMsByType: {
@@ -214,3 +213,5 @@ await queueObservation;
 await closeRedisConnection();
 await prisma.$disconnect();
 await shutdownTelemetry();
+logger.info("Worker stopped");
+process.exit(0);

@@ -16,6 +16,30 @@ export class OutboxDeferError extends Error {
   }
 }
 
+/**
+ * Aborts a handler whose worker was told to stop. The job goes back to the
+ * queue with its attempt, so this is never a job's last chance.
+ */
+export class OutboxShutdownError extends Error {
+  readonly retryable = true;
+
+  constructor() {
+    super("The outbox worker is stopping");
+    this.name = "OutboxShutdownError";
+  }
+}
+
+/** Whether a failure now is the job's last; a stopping worker returns it. */
+export function isLastAttempt(
+  job: Pick<OutboxJob, "attempts" | "maxAttempts">,
+  signal?: AbortSignal,
+): boolean {
+  return (
+    job.attempts >= job.maxAttempts &&
+    !(signal?.reason instanceof OutboxShutdownError)
+  );
+}
+
 export interface OutboxHandlerContext {
   signal: AbortSignal;
   deliveryId: string;

@@ -13,7 +13,11 @@ import {
   type Prisma,
   type PrismaClient,
 } from "@/generated/prisma/client";
-import { OutboxDeferError, type OutboxHandler } from "@/lib/outbox/types";
+import {
+  OutboxDeferError,
+  isLastAttempt,
+  type OutboxHandler,
+} from "@/lib/outbox/types";
 import { enqueueOutboxJob } from "@/lib/outbox/enqueue";
 import {
   deletePrivateUploadObject,
@@ -902,7 +906,8 @@ export function createAccountExportBuildHandler(
         return;
       }
       const terminal =
-        error instanceof ExportLimitError || job.attempts >= job.maxAttempts;
+        error instanceof ExportLimitError ||
+        isLastAttempt(job, context?.signal);
       // A cancellation, a newer attempt or its completion wins over this
       // attempt's late failure (startedAt is TIMESTAMP(3), so the Date
       // round-trips exactly).

@@ -8,7 +8,11 @@ import {
   failOutboxJob,
   renewOutboxLease,
 } from "./repository";
-import { OutboxDeferError, type OutboxHandlers } from "./types";
+import {
+  OutboxDeferError,
+  OutboxShutdownError,
+  type OutboxHandlers,
+} from "./types";
 import { incrementOperationalCounter } from "@/lib/operations/runtime-metrics";
 import { withSpan } from "@/lib/telemetry/tracing";
 import { outboxJobClass } from "./job-class";
@@ -17,6 +21,16 @@ const logger = createLogger("outbox-worker");
 
 /** How long after its deadline a job may take to record its result. */
 const JOB_OVERDUE_GRACE_MS = 60_000;
+
+/** How long jobs in hand may still finish once the worker is told to stop. */
+const SHUTDOWN_GRACE_MS = 5_000;
+/** How long an aborted handler may then clean up before it is left behind. */
+const SHUTDOWN_SETTLE_MS = 3_000;
+/**
+ * A handler left behind runs until the process ends, so its job waits this
+ * long before another worker may take it. Longer than WORKER_STOP_DEADLINE_MS.
+ */
+const SHUTDOWN_RETRY_DELAY_MS = 20_000;
 
 export class OutboxHandlerTimeoutError extends Error {
   readonly retryable = true;
@@ -60,6 +74,8 @@ export async function runOutboxWorker(options: {
   handlerTimeoutMsByType?: Record<string, number>;
   concurrency?: number;
   owner?: string;
+  shutdownGraceMs?: number;
+  shutdownSettleMs?: number;
   /**
    * Called while the worker makes progress: on every turn of the loop, unless
    * a job holds its slot long after its deadline. A failed claim counts as
@@ -99,10 +115,13 @@ export async function runOutboxWorker(options: {
     throw new Error("Outbox lease must be longer than the handler deadline");
   }
 
+  const controllers = new Set<AbortController>();
   const processJob = async (
     job: Awaited<ReturnType<typeof claimOutboxJobs>>[number],
   ) => {
     const controller = new AbortController();
+    controllers.add(controller);
+    let settled = false;
     const jobTimeoutMs =
       options.handlerTimeoutMsByType?.[job.type] || handlerTimeoutMs;
     const deadlineAt = new Date(Date.now() + jobTimeoutMs);
@@ -145,23 +164,40 @@ export async function runOutboxWorker(options: {
     const aborted = new Promise<never>((_resolve, reject) => {
       controller.signal.addEventListener(
         "abort",
-        () =>
+        () => {
+          const { reason } = controller.signal;
+          if (reason instanceof OutboxShutdownError) {
+            // Its own outcome counts for a moment longer: it may finish, or
+            // clean up what it had started.
+            setTimeout(
+              () => reject(reason),
+              options.shutdownSettleMs ?? SHUTDOWN_SETTLE_MS,
+            ).unref();
+            return;
+          }
           reject(
-            controller.signal.reason instanceof Error
-              ? controller.signal.reason
+            reason instanceof Error
+              ? reason
               : new Error("Outbox handler aborted"),
-          ),
+          );
+        },
         { once: true },
       );
     });
 
     try {
       await Promise.race([
-        options.handlers[job.type]!(job, {
-          signal: controller.signal,
-          deliveryId: job.id,
-          deadlineAt,
-        }),
+        (async () => {
+          try {
+            await options.handlers[job.type]!(job, {
+              signal: controller.signal,
+              deliveryId: job.id,
+              deadlineAt,
+            });
+          } finally {
+            settled = true;
+          }
+        })(),
         aborted,
       ]);
       clearTimeout(timeout);
@@ -213,6 +249,20 @@ export async function runOutboxWorker(options: {
         );
         return;
       }
+      if (controller.signal.reason instanceof OutboxShutdownError) {
+        const returned = await deferOutboxJob(
+          options.prisma,
+          job.id,
+          owner,
+          new Date(Date.now() + (settled ? 0 : SHUTDOWN_RETRY_DELAY_MS)),
+          controller.signal.reason.message,
+        );
+        logger.info(
+          { jobId: job.id, type: job.type, returned },
+          "Outbox job handed back by a stopping worker",
+        );
+        return;
+      }
       const failed = await failOutboxJob(options.prisma, job, owner, error);
       if (!failed) {
         incrementOperationalCounter("outbox_lease_lost_total");
@@ -229,6 +279,7 @@ export async function runOutboxWorker(options: {
     } finally {
       clearTimeout(timeout);
       clearInterval(renewal);
+      controllers.delete(controller);
     }
   };
 
@@ -326,5 +377,11 @@ export async function runOutboxWorker(options: {
     }
   }
 
+  const grace = setTimeout(() => {
+    for (const controller of controllers) {
+      controller.abort(new OutboxShutdownError());
+    }
+  }, options.shutdownGraceMs ?? SHUTDOWN_GRACE_MS);
   await Promise.allSettled([...inFlight]);
+  clearTimeout(grace);
 }
