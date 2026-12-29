@@ -4,6 +4,7 @@ import {
   joinUrl,
   postJson,
   toBase64,
+  withThinkingSetting,
   type AiProviderAdapter,
   type AiProviderConfig,
 } from "./types";
@@ -97,25 +98,31 @@ function postMessages(
   body: Record<string, unknown>,
   signal?: AbortSignal,
 ) {
-  if (CLAUDE_5_MODEL.test(config.model)) {
-    body.output_config = { effort: "low" };
-  }
   const thinking = thinkingOff(config.model);
-  if (thinking) body.thinking = thinking;
+  const setting = {
+    ...(CLAUDE_5_MODEL.test(config.model)
+      ? { output_config: { effort: "low" } }
+      : {}),
+    ...(thinking ? { thinking } : {}),
+  };
   if (CLAUDE_OPUS_5.test(config.model)) {
     body.system = [body.system, NO_INTERNAL_TAGS].filter(Boolean).join("\n\n");
   }
-  return postJson(
-    "anthropic",
-    joinUrl(config.baseUrl, "v1/messages"),
-    {
-      "x-api-key": config.apiKey,
-      "anthropic-version": ANTHROPIC_API_VERSION,
-    },
-    body,
-    signal,
-    config.pinnedIp,
-  ) as Promise<MessagesResponse>;
+  return withThinkingSetting(
+    setting,
+    (accepted) =>
+      postJson(
+        "anthropic",
+        joinUrl(config.baseUrl, "v1/messages"),
+        {
+          "x-api-key": config.apiKey,
+          "anthropic-version": ANTHROPIC_API_VERSION,
+        },
+        { ...body, ...accepted },
+        signal,
+        config.pinnedIp,
+      ) as Promise<MessagesResponse>,
+  );
 }
 
 /** Anthropic Messages API (`POST /v1/messages`). */

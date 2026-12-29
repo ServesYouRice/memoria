@@ -18,6 +18,7 @@ export type AiKeyProblem =
   | "no-credit"
   | "wrong-address"
   | "model-unavailable"
+  | "model-setting"
   | "busy"
   | "not-tested"
   | "unknown";
@@ -43,6 +44,8 @@ export const AI_KEY_MESSAGES: Record<AiKeyProblem | "ok", string> = {
     "Memoria could not reach the provider at that address. Check the server address, or leave it empty to use the provider's own.",
   "model-unavailable":
     "The key works, but this model is not available to it. Pick another model from the list.",
+  "model-setting":
+    "The key works, but this model does not accept the way Memoria asks it. Pick another model from the list.",
   busy: "The provider is busy right now, so the key could not be tested. Save again in a minute.",
   "not-tested":
     "The key was saved but could not be tested now: AI use is paused or today's allowance is used up. It will be tested on first use.",
@@ -63,6 +66,7 @@ export function classifyKeyCheckError(error: unknown): AiKeyProblem {
   if (error.status === 401 || error.status === 403) return "wrong-key";
   if (error.status === 402 || error.hint === "credit") return "no-credit";
   if (error.hint === "model") return "model-unavailable";
+  if (error.hint === "thinking") return "model-setting";
   if (error.status === 404) return "wrong-address";
   if (error.status === 429 || error.status >= 500) return "busy";
   return "unknown";

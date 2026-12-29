@@ -6,6 +6,7 @@ import {
   postForm,
   postJson,
   toBase64,
+  withThinkingSetting,
   type AiProviderAdapter,
   type AiProviderConfig,
 } from "./types";
@@ -57,15 +58,31 @@ function alwaysThinks(model: string, provider: ModelProvider): boolean {
   );
 }
 
-/** The answer's token limit, and the effort that leaves room for it. */
+/** The answer's token limit; the effort sent with it leaves room for it. */
 function answerLimit(config: AiProviderConfig, maxTokens: number) {
+  return config.provider === ModelProvider.OPENAI
+    ? { max_completion_tokens: maxTokens }
+    : { max_tokens: maxTokens };
+}
+
+function postChat(
+  config: AiProviderConfig,
+  body: Record<string, unknown>,
+  signal?: AbortSignal,
+) {
   const effort = reasoningEffort(config);
-  return {
-    ...(config.provider === ModelProvider.OPENAI
-      ? { max_completion_tokens: maxTokens }
-      : { max_tokens: maxTokens }),
-    ...(effort ? { reasoning_effort: effort } : {}),
-  };
+  return withThinkingSetting(
+    effort ? { reasoning_effort: effort } : {},
+    (accepted) =>
+      postJson(
+        "openai-compatible",
+        joinUrl(config.baseUrl, "chat/completions"),
+        authHeaders(config),
+        { ...body, ...accepted },
+        signal,
+        config.pinnedIp,
+      ) as Promise<ChatCompletionResponse>,
+  );
 }
 
 interface ChatCompletionResponse {
@@ -156,17 +173,7 @@ export const openAiCompatibleAdapter: AiProviderAdapter = {
       body.temperature = request.temperature;
     }
 
-    const headers = authHeaders(config);
-
-    const payload = (await postJson(
-      "openai-compatible",
-      joinUrl(config.baseUrl, "chat/completions"),
-      headers,
-      body,
-      request.signal,
-      config.pinnedIp,
-    )) as ChatCompletionResponse;
-    return messageContent(payload);
+    return messageContent(await postChat(config, body, request.signal));
   },
   async transcribeAudio(config, request) {
     const form = new FormData();
@@ -214,15 +221,7 @@ export const openAiCompatibleAdapter: AiProviderAdapter = {
       ],
       ...answerLimit(config, request.maxTokens),
     };
-    const payload = (await postJson(
-      "openai-compatible",
-      joinUrl(config.baseUrl, "chat/completions"),
-      authHeaders(config),
-      body,
-      request.signal,
-      config.pinnedIp,
-    )) as ChatCompletionResponse;
-    return messageContent(payload);
+    return messageContent(await postChat(config, body, request.signal));
   },
   async embed(config, request) {
     const payload = (await postJson(
