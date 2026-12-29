@@ -27,6 +27,7 @@ import {
 } from "@/lib/outbox/file-deletion";
 import { DIRECT_UPLOAD_EXPIRE_JOB } from "@/lib/uploads/direct-upload";
 import { retryDelayMs } from "@/lib/outbox/repository";
+import { RESOURCE_BUDGETS } from "@/lib/policy/resource-budgets";
 import { OutboxDeferError } from "@/lib/outbox/types";
 
 const MINUTE = 60_000;
@@ -153,5 +154,20 @@ describe("deleting an account export's file", () => {
         /ACCOUNT_EXPORT_TIMEOUT_MS: \$\{ACCOUNT_EXPORT_TIMEOUT_MS:-600000\}/g,
       ),
     ).toHaveLength(2);
+  });
+
+  it("gets the size limits, with the built-in defaults, into the worker", () => {
+    const { maxUncompressedBytes, maxArchiveBytes } =
+      RESOURCE_BUDGETS.accountExport;
+    const compose = readFileSync("docker-compose.yml", "utf8");
+    const start = compose.indexOf("\n  outbox-worker:");
+    expect(start).toBeGreaterThan(0);
+    const worker = compose.slice(start, compose.indexOf("healthcheck:", start));
+    for (const [name, bytes] of [
+      ["ACCOUNT_EXPORT_MAX_INPUT_BYTES", maxUncompressedBytes],
+      ["ACCOUNT_EXPORT_MAX_ARCHIVE_BYTES", maxArchiveBytes],
+    ]) {
+      expect(worker).toContain(`${name}: \${${name}:-${bytes}}`);
+    }
   });
 });
