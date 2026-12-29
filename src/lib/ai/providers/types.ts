@@ -99,13 +99,19 @@ export interface AiProviderAdapter {
 /**
  * Why a request failed, reduced to a word (IMP-102): "credit" and "model" come
  * from the provider's error body, which is never kept (it can echo prompt
- * content). "answer-limit" is a reply that ended at the token limit before its
+ * content). "thinking" is a request refused for its thinking or effort setting.
+ * "answer-limit" is a reply that ended at the token limit before its
  * first word: the model spent the whole limit on thinking.
  */
-export type AiUpstreamHint = "credit" | "model" | "answer-limit";
+export type AiUpstreamHint = "credit" | "model" | "thinking" | "answer-limit";
+
+// The setting's own names, not a model's name that ends in "-thinking".
+const THINKING_SETTING =
+  /(?<![a-z0-9/:-])thinking(?!-)|reasoning[._ ]?effort|output_config|\beffort\b/;
 
 export function hintFromErrorBody(
   body: Buffer | null,
+  status?: number,
 ): AiUpstreamHint | undefined {
   if (!body || body.byteLength === 0) return undefined;
   const text = body.subarray(0, 4096).toString("utf8").toLowerCase();
@@ -115,6 +121,9 @@ export function hintFromErrorBody(
     )
   )
     return "credit";
+  // Before "model": "... is not supported with this model" is about the setting.
+  if ((status === 400 || status === 422) && THINKING_SETTING.test(text))
+    return "thinking";
   if (
     /model/.test(text) &&
     /not[ _]found|does not exist|not available|unavailable|invalid|unknown|no access|not supported|decommissioned/.test(
@@ -143,6 +152,29 @@ export class AiUpstreamError extends Error {
    */
   get authFailed(): boolean {
     return this.status === 401;
+  }
+}
+
+/**
+ * Sends a request with a thinking setting, and once more without it when the
+ * model refuses the setting: which model takes which is known from its name
+ * only, and names change faster than this code. Then the model thinks as it
+ * does by default.
+ */
+export async function withThinkingSetting<T>(
+  setting: Record<string, unknown>,
+  send: (setting: Record<string, unknown>) => Promise<T>,
+): Promise<T> {
+  try {
+    return await send(setting);
+  } catch (error) {
+    if (
+      Object.keys(setting).length === 0 ||
+      !(error instanceof AiUpstreamError) ||
+      error.hint !== "thinking"
+    )
+      throw error;
+    return send({});
   }
 }
 
@@ -351,7 +383,7 @@ async function postBody(
       response.status,
       `Provider returned HTTP ${response.status}`,
       requestId,
-      hintFromErrorBody(response.body),
+      hintFromErrorBody(response.body, response.status),
     );
   }
   if (response.body === null) {

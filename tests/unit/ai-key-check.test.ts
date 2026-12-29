@@ -49,6 +49,7 @@ describe("classifyKeyCheckError (IMP-102)", () => {
     [upstream(400, "credit"), "no-credit"],
     [upstream(404, "model"), "model-unavailable"],
     [upstream(400, "model"), "model-unavailable"],
+    [upstream(400, "thinking"), "model-setting"],
     [upstream(404), "wrong-address"],
     [upstream(0), "wrong-address"],
     [upstream(429), "busy"],
@@ -79,6 +80,30 @@ describe("classifyKeyCheckError (IMP-102)", () => {
     ).toBe("model");
     expect(hintFromErrorBody(body('{"error":"bad request"}'))).toBeUndefined();
     expect(hintFromErrorBody(null)).toBeUndefined();
+  });
+
+  it.each([
+    [400, "thinking.type: Input should be 'adaptive'", "thinking"],
+    [400, "adaptive thinking is not supported on this model", "thinking"],
+    [400, "This model does not support the effort parameter.", "thinking"],
+    [
+      400,
+      "Unsupported value: 'reasoning_effort' does not support 'none' with this model.",
+      "thinking",
+    ],
+    [400, "Thinking budget 0 is invalid for this model", "thinking"],
+    [422, "Unknown parameter: 'reasoning_effort'", "thinking"],
+    // A name that only contains the word, and a body that is about money.
+    [400, "maker/big-thinking is not found: unknown model", "model"],
+    [404, "model: thinking not found", "model"],
+    [400, "Your credit balance is too low for thinking", "credit"],
+  ])("%i %s → %s", (status, message, hint) => {
+    expect(
+      hintFromErrorBody(
+        Buffer.from(JSON.stringify({ error: { message } })),
+        status,
+      ),
+    ).toBe(hint);
   });
 });
 

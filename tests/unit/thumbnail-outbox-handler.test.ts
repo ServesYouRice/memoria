@@ -22,13 +22,16 @@ function fakePrisma(currentRevision: bigint, oldKey: string | null = null) {
     bytes: Buffer.from("png"),
     createdAt: new Date(),
   };
-  const candidateDelete = vi.fn();
+  const candidateDelete = vi.fn().mockResolvedValue({ count: 1 });
+  const enqueued = vi.fn();
   const canvasUpdate = vi.fn().mockResolvedValue({ count: 1 });
   const client = {
     canvasThumbnailCandidate: {
       findUnique: vi.fn().mockResolvedValue(candidate),
-      delete: candidateDelete,
+      findMany: vi.fn().mockResolvedValue([candidate]),
+      deleteMany: candidateDelete,
     },
+    outboxJob: { createMany: enqueued },
     canvas: {
       findUnique: vi.fn().mockResolvedValue({ thumbnailKey: oldKey }),
       updateMany: canvasUpdate,
@@ -42,6 +45,7 @@ function fakePrisma(currentRevision: bigint, oldKey: string | null = null) {
     client: client as unknown as PrismaClient,
     candidateDelete,
     canvasUpdate,
+    enqueued,
   };
 }
 
@@ -55,7 +59,7 @@ describe("thumbnail outbox handler", () => {
     } as never);
     expect(writeObject).toHaveBeenCalledWith(
       expect.any(String),
-      "thumbnails/clxxxxxxxxxxxxxxxxxxxxxxx/4.png",
+      "thumbnails/clxxxxxxxxxxxxxxxxxxxxxxx/4-clzzzzzzzzzzzzzzzzzzzzzzz.png",
       Buffer.from("png"),
       "image/png",
       undefined,
@@ -63,7 +67,8 @@ describe("thumbnail outbox handler", () => {
     expect(canvasUpdate).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({
-          thumbnailKey: "thumbnails/clxxxxxxxxxxxxxxxxxxxxxxx/4.png",
+          thumbnailKey:
+            "thumbnails/clxxxxxxxxxxxxxxxxxxxxxxx/4-clzzzzzzzzzzzzzzzzzzzzzzz.png",
           thumbnailRevision: 4n,
         }),
       }),
@@ -84,12 +89,21 @@ describe("thumbnail outbox handler", () => {
     );
   });
 
-  it("drops a stale candidate without writing an object", async () => {
-    const { client, candidateDelete } = fakePrisma(5n);
+  it("drops a stale candidate, with what a stopped worker may have stored", async () => {
+    const { client, candidateDelete, enqueued } = fakePrisma(5n);
     await createThumbnailStoreHandler(client)({
       payload: { candidateId: "clzzzzzzzzzzzzzzzzzzzzzzz" },
     } as never);
     expect(candidateDelete).toHaveBeenCalled();
+    expect(enqueued.mock.calls[0]![0].data).toEqual([
+      expect.objectContaining({
+        type: "thumbnail.delete",
+        payload: {
+          storageKey:
+            "thumbnails/clxxxxxxxxxxxxxxxxxxxxxxx/4-clzzzzzzzzzzzzzzzzzzzzzzz.png",
+        },
+      }),
+    ]);
     expect(writeObject).not.toHaveBeenCalled();
   });
 });

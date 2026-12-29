@@ -25,6 +25,7 @@ import {
 import { parseCanvasItemContent } from "@/lib/validation/canvas-item";
 import { ItemType } from "@/types/canvas";
 import { lockCanvasForMutation } from "@/lib/canvas/mutation-lock";
+import { purgeCanvas } from "@/lib/canvas/purge-canvas";
 import {
   LinkEndpointError,
   arrowsForLink,
@@ -1523,7 +1524,7 @@ async function applyRevertOperation(
           "This canvas holds content now (items, including ones in the trash, saved versions, embeds or shares). Undo those first, or delete the canvas in Memoria.",
         );
       }
-      await tx.canvas.delete({ where: { id: existing.id } });
+      await purgeCanvas(tx, canvasId);
       await tx.changeRecord.create({
         data: {
           changeSetId: rollbackChangeSetId,

@@ -19,6 +19,7 @@ const requiredAlerts = [
   "MemoriaWebSocketRejections",
   "MemoriaOutboxBacklog",
   "MemoriaOutboxDeadLetters",
+  "MemoriaFileDeletionFailing",
   "MemoriaOutboxHandlerTimeout",
   "MemoriaOutboxLeaseLoss",
   "MemoriaBackupMissing",
@@ -53,6 +54,7 @@ describe("operations monitoring profile", () => {
     expect(alertTests).toContain("MemoriaUnavailable");
     expect(alertTests).toContain("MemoriaBackupMissing");
     expect(alertTests).toContain("MemoriaOutboxDeadLetters");
+    expect(alertTests).toContain("MemoriaFileDeletionFailing");
     expect(alertTests).toContain("MemoriaAiBudgetRejections");
     const parsed = JSON.parse(dashboard) as {
       panels: Array<{ targets: unknown[] }>;

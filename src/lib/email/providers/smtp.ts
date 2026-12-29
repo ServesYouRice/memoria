@@ -16,6 +16,7 @@
 import nodemailer, { type SendMailOptions, type Transporter } from "nodemailer";
 import type SMTPTransport from "nodemailer/lib/smtp-transport";
 import { logger } from "@/lib/logger";
+import { signalOnceBegun } from "@/lib/outbox/types";
 import {
   EmailDeliveryError,
   type EmailAddress,
@@ -79,6 +80,7 @@ export class SMTPEmailProvider implements EmailService {
       "Sending email via SMTP",
     );
 
+    const signal = options.signal && signalOnceBegun(options.signal);
     try {
       await sendWithAbort(
         this.transporter,
@@ -93,10 +95,10 @@ export class SMTPEmailProvider implements EmailService {
           html: options.html,
           attachments: options.attachments,
         },
-        options.signal,
+        signal,
       );
     } catch (error) {
-      if (options.signal?.aborted) {
+      if (signal?.aborted) {
         throw error;
       }
       throw toDeliveryError(error);
@@ -128,7 +130,9 @@ function toMailboxes(
 
 /**
  * nodemailer does not accept an AbortSignal, so an abort rejects the send
- * promptly. The socket itself is still bounded by the timeouts above.
+ * promptly while the mail may still go out. The socket itself is bounded by the
+ * timeouts above. A stopping worker's abort is no reason to leave: see
+ * `signalOnceBegun`.
  */
 function sendWithAbort(
   transporter: Transporter,
@@ -137,9 +141,6 @@ function sendWithAbort(
 ): Promise<unknown> {
   if (!signal) {
     return transporter.sendMail(message);
-  }
-  if (signal.aborted) {
-    return Promise.reject(signal.reason);
   }
 
   let onAbort: () => void = () => {};

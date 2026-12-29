@@ -4,22 +4,25 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const repository = vi.hoisted(() => ({
   claimOutboxJobs: vi.fn(),
   completeOutboxJob: vi.fn(),
+  deferOutboxJob: vi.fn(),
   failOutboxJob: vi.fn(),
   renewOutboxLease: vi.fn(),
 }));
 const incrementOperationalCounter = vi.hoisted(() => vi.fn());
+const log = vi.hoisted(() => ({
+  info: vi.fn(),
+  warn: vi.fn(),
+  error: vi.fn(),
+}));
 
 vi.mock("@/lib/outbox/repository", () => repository);
 vi.mock("@/lib/operations/runtime-metrics", () => ({
   incrementOperationalCounter,
 }));
-vi.mock("@/lib/logger", () => ({
-  createLogger: () => ({
-    info: vi.fn(),
-    warn: vi.fn(),
-  }),
-}));
+vi.mock("@/lib/logger", () => ({ createLogger: () => log }));
 
+import { WORKER_STOP_DEADLINE_MS } from "@/lib/operations/worker-stop";
+import { OutboxShutdownError, isLastAttempt } from "@/lib/outbox/types";
 import {
   OutboxHandlerTimeoutError,
   runOutboxWorker,
@@ -57,6 +60,8 @@ beforeEach(() => {
   repository.renewOutboxLease.mockReset();
   repository.completeOutboxJob.mockResolvedValue(true);
   repository.failOutboxJob.mockResolvedValue(true);
+  repository.deferOutboxJob.mockReset();
+  repository.deferOutboxJob.mockResolvedValue(true);
   repository.renewOutboxLease.mockResolvedValue(true);
 });
 
@@ -198,6 +203,132 @@ describe("outbox worker resilience", () => {
     );
     expect(maxActive).toBe(2);
     expect(repository.completeOutboxJob).toHaveBeenCalledTimes(2);
+  });
+
+  describe("told to stop with a job in hand", () => {
+    const stopWith = async (
+      handler: (signal: AbortSignal) => Promise<void>,
+      claimed = job(),
+    ) => {
+      const controller = new AbortController();
+      repository.claimOutboxJobs.mockResolvedValueOnce([claimed]);
+      await runOutboxWorker({
+        prisma,
+        handlers: {
+          "test.job": (_job, context) => {
+            controller.abort();
+            return handler(context!.signal);
+          },
+        },
+        signal: controller.signal,
+        owner: "worker-test",
+        handlerTimeoutMs: 60_000,
+        leaseMs: 90_000,
+        shutdownGraceMs: 20,
+        shutdownSettleMs: 20,
+        pollMs: 1,
+      });
+    };
+    const aborted = (signal: AbortSignal) =>
+      new Promise<void>((resolve) =>
+        signal.addEventListener("abort", () => resolve(), { once: true }),
+      );
+
+    it("hands a job back at once when its handler stops", async () => {
+      const before = Date.now();
+      await stopWith(async (signal) => {
+        await aborted(signal);
+        signal.throwIfAborted();
+      });
+      expect(repository.failOutboxJob).not.toHaveBeenCalled();
+      const [, id, owner, retryAt] = repository.deferOutboxJob.mock.calls[0]!;
+      expect([id, owner]).toEqual(["job-1", "worker-test"]);
+      expect(retryAt.getTime() - before).toBeLessThan(5_000);
+    });
+
+    it("keeps the job's old turn, and warns when it comes back again", async () => {
+      const nextRunAt = new Date(Date.now() - 600_000);
+      let lastError: string | null = null;
+      for (const inARow of [1, 2, 3]) {
+        await stopWith(
+          async (signal) => {
+            await aborted(signal);
+            signal.throwIfAborted();
+          },
+          { ...job(), nextRunAt, lastError },
+        );
+        const [, , , retryAt, reason] =
+          repository.deferOutboxJob.mock.calls.at(-1)!;
+        expect(retryAt).toEqual(nextRunAt);
+        expect(log.warn).toHaveBeenCalledTimes(inARow - 1);
+        lastError = reason;
+      }
+      expect(log.warn).toHaveBeenLastCalledWith(
+        expect.objectContaining({ jobId: "job-1", inARow: 3 }),
+        "Outbox job handed back by a stopping worker",
+      );
+    });
+
+    it("gives a mail longer than other jobs, inside the stop deadline", async () => {
+      vi.useFakeTimers();
+      try {
+        const controller = new AbortController();
+        const other = { ...job("other"), type: "test.job" };
+        const mail = { ...job("mail"), type: "email.share-invitation" };
+        repository.claimOutboxJobs.mockResolvedValueOnce([other, mail]);
+        const started = Date.now();
+        const handedBack: Record<string, number> = {};
+        repository.deferOutboxJob.mockImplementation(async (_db, id) => {
+          handedBack[id] = Date.now() - started;
+          return true;
+        });
+        const stuck = () => new Promise<void>(() => undefined);
+        const worker = runOutboxWorker({
+          prisma,
+          handlers: { "test.job": stuck, "email.share-invitation": stuck },
+          signal: controller.signal,
+          owner: "worker-test",
+          handlerTimeoutMs: 60_000,
+          leaseMs: 90_000,
+        });
+        await vi.advanceTimersByTimeAsync(0);
+        controller.abort();
+        await vi.advanceTimersByTimeAsync(WORKER_STOP_DEADLINE_MS);
+        await worker;
+        expect(handedBack.mail).toBeGreaterThan(handedBack.other!);
+        // Leaves the time to flush telemetry and close connections.
+        expect(handedBack.mail).toBeLessThanOrEqual(
+          WORKER_STOP_DEADLINE_MS - 5_000,
+        );
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("keeps others off the job while its handler may still run", async () => {
+      const before = Date.now();
+      await stopWith(() => new Promise<void>(() => undefined));
+      const [, , , retryAt] = repository.deferOutboxJob.mock.calls[0]!;
+      expect(retryAt.getTime() - before).toBeGreaterThan(
+        WORKER_STOP_DEADLINE_MS,
+      );
+    });
+
+    it("completes a job whose handler finishes in spite of the abort", async () => {
+      await stopWith(aborted);
+      expect(repository.completeOutboxJob).toHaveBeenCalledTimes(1);
+      expect(repository.deferOutboxJob).not.toHaveBeenCalled();
+    });
+
+    it("does not count as the last attempt", () => {
+      const last = { attempts: 3, maxAttempts: 3 };
+      expect(isLastAttempt(last, AbortSignal.abort(new Error("late")))).toBe(
+        true,
+      );
+      expect(
+        isLastAttempt(last, AbortSignal.abort(new OutboxShutdownError())),
+      ).toBe(false);
+    });
   });
 
   it("survives a claim failure and records it before retrying", async () => {

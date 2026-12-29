@@ -4,11 +4,13 @@ import {
   type PrismaClient,
 } from "@/generated/prisma/client";
 import { closeAbandonedAccountExports } from "@/lib/account-export/abandoned";
+import { resumeFileDeletions } from "@/lib/outbox/file-deletion";
 import { enqueueOutboxJob } from "@/lib/outbox/enqueue";
 import { lockCanvasForMutation } from "@/lib/canvas/mutation-lock";
 import { purgeCanvas } from "@/lib/canvas/purge-canvas";
 import { pruneCompletedOutboxJobs } from "@/lib/outbox/repository";
 import type { OutboxHandler, OutboxHandlerContext } from "@/lib/outbox/types";
+import { dropThumbnailCandidates } from "@/lib/thumbnails/outbox-handler";
 import { sweepOrphanPageCaptures } from "@/lib/services/page-capture";
 import {
   LAUNCH_LIMITS,
@@ -221,12 +223,14 @@ export function createMaintenanceRetentionHandler(
       { deadlineAt, signal: context?.signal },
     );
     const candidatesRemain = await runBatchedRetention(
-      () => prisma.$executeRaw`
-        DELETE FROM "CanvasThumbnailCandidate" WHERE "id" IN (
-          SELECT "id" FROM "CanvasThumbnailCandidate" WHERE "createdAt" < ${candidateCutoff}
-          ORDER BY "createdAt" ASC LIMIT ${RETENTION_BATCH_SIZE}
-        )
-      `,
+      () =>
+        prisma.$transaction((tx) =>
+          dropThumbnailCandidates(
+            tx,
+            { createdAt: { lt: candidateCutoff } },
+            RETENTION_BATCH_SIZE,
+          ),
+        ),
       { deadlineAt, signal: context?.signal },
     );
     const checkpointsRemain = await pruneWorkspaceCheckpoints(prisma, {
@@ -247,6 +251,9 @@ export function createMaintenanceRetentionHandler(
     );
     // For owners who do not come back to look at their export.
     await closeAbandonedAccountExports(prisma);
+    // The worker did this when it started; a web process of the version before
+    // may have queued some since.
+    await resumeFileDeletions(prisma);
     const outboxCutoff = new Date(
       Date.now() - COMPLETED_OUTBOX_RETENTION_DAYS * 86_400_000,
     );

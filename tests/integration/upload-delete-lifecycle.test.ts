@@ -143,6 +143,7 @@ describe("upload deletion lifecycle", () => {
     expect(job).toMatchObject({
       status: OutboxJobStatus.PENDING,
       attempts: 0,
+      maxAttempts: 60,
       lastError: null,
       leaseOwner: null,
       leaseExpiresAt: null,

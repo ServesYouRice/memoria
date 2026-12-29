@@ -128,8 +128,8 @@ describe("thumbnail install race", () => {
       thumbnailRevision: newerRevision,
     });
     expect(
-      await prisma.outboxJob.findUnique({
-        where: { dedupeKey: `thumbnail.delete:${newerKey}` },
+      await prisma.outboxJob.findFirst({
+        where: { dedupeKey: { startsWith: `thumbnail.delete:${newerKey}:` } },
       }),
     ).toBeNull();
   });
@@ -165,7 +165,7 @@ describe("thumbnail install race", () => {
         select: { thumbnailKey: true, thumbnailRevision: true },
       }),
     ).toEqual({
-      thumbnailKey: `thumbnails/${canvas.id}/0.jpg`,
+      thumbnailKey: `thumbnails/${canvas.id}/0-${candidate.id}.jpg`,
       thumbnailRevision: 0n,
     });
   });

@@ -56,6 +56,23 @@ tests:
               summary: Outbox jobs require operator action
               runbook_url: /docs/operations/observability.md#outbox
 
+  - name: files that cannot be deleted reach the delivery owner
+    interval: 1m
+    input_series:
+      - series: 'memoria_file_deletions_failing{job="memoria"}'
+        values: "1 1 1"
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: MemoriaFileDeletionFailing
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              owner: delivery
+              job: memoria
+            exp_annotations:
+              summary: Files cannot be deleted from storage
+              runbook_url: /docs/operations/observability.md#outbox
+
   - name: AI budget rejections reach the AI operations owner
     interval: 1m
     input_series:

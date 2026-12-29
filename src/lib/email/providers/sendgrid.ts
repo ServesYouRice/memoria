@@ -3,6 +3,7 @@
  */
 
 import { logger } from "@/lib/logger";
+import { signalOnceBegun } from "@/lib/outbox/types";
 import {
   EmailDeliveryError,
   type EmailService,
@@ -66,7 +67,7 @@ export class SendGridEmailProvider implements EmailService {
         "Content-Type": "application/json",
       },
       body: JSON.stringify(body),
-      signal: options.signal,
+      signal: options.signal && signalOnceBegun(options.signal),
     });
 
     if (!response.ok) {

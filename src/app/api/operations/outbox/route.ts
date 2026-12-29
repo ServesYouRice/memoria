@@ -3,6 +3,7 @@ import { OutboxJobStatus } from "@/generated/prisma/client";
 import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { hasInternalOperationsAccess } from "@/lib/operations/internal-auth";
+import { OPERATOR_CANCELLED } from "@/lib/outbox/file-deletion";
 import { replayDeadOutboxJob } from "@/lib/outbox/repository";
 
 const actionSchema = z
@@ -67,7 +68,7 @@ export async function POST(request: Request) {
             status: OutboxJobStatus.DEAD,
             leaseOwner: null,
             leaseExpiresAt: null,
-            lastError: "Cancelled by operator.",
+            lastError: OPERATOR_CANCELLED,
           },
         });
   return NextResponse.json({ updated: result.count === 1 });

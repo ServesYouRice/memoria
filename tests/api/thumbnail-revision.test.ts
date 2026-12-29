@@ -85,7 +85,8 @@ describe("stable thumbnail revision admission", () => {
     expect(outbox.enqueue).toHaveBeenCalledWith(
       expect.anything(),
       expect.objectContaining({
-        dedupeKey: `thumbnail.store:${canvasId}:5`,
+        // A preview removed and sent again has another candidate.
+        dedupeKey: `thumbnail.store:${canvasId}:5:${candidateId}`,
       }),
     );
   });

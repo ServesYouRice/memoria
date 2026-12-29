@@ -83,6 +83,13 @@ the queue. Settings lists the recent ones, so a person can leave the page and
 come back for the file. Cancellation is checked
 between pages and upload chunks; a cancellation request marks the export
 cancelled and schedules deletion of any already-written object. A durable
-delete job also removes expired output. See
+delete job also removes expired output. A deletion that fails is tried for two
+days, with pauses that grow to an hour, and raises an alert meanwhile.
+
+`ACCOUNT_EXPORT_TIMEOUT_MS` (default ten minutes) limits one build. The web
+process and the worker both use it and must have the same value. The files of a
+cancelled export or a deleted account are deleted once more after the last
+build must have ended; the worker times that by its own value, and logs a
+warning when the web process had another one. See
 [resource-budgets.md](resource-budgets.md) for the complete launch-scale
 budget table and [observability.md](observability.md) for operational alerts.

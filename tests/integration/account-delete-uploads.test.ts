@@ -127,7 +127,8 @@ describe("account deletion and uploads on other owners' canvases", () => {
     const ownJob = await prisma.outboxJob.findUnique({
       where: { dedupeKey: `upload.delete:${ownAsset.id}` },
     });
-    expect(ownJob).not.toBeNull();
+    // Nobody else looks for a deleted account's file: two days of tries.
+    expect(ownJob).toMatchObject({ maxAttempts: 60 });
     expect(
       await prisma.outboxJob.findUnique({
         where: { dedupeKey: `upload.delete:${foreignAsset.id}` },

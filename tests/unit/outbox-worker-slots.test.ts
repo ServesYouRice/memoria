@@ -163,6 +163,68 @@ describe("outbox worker slots", () => {
     }
   });
 
+  it.each([
+    // Each kind gets its turn, so neither waits for the other's queue to end.
+    [
+      "one background slot",
+      2,
+      20,
+      ["other-1", "deletion-1", "other-2", "deletion-2"],
+    ],
+    [
+      "three background slots",
+      4,
+      400,
+      ["deletion-1", "other-1", "other-2", "other-3"],
+    ],
+  ])(
+    "runs one file deletion at a time in %s",
+    async (_name, concurrency, deletionTimeoutMs, first) => {
+      const controller = new AbortController();
+      const row = (id: string) => ({
+        ...job(id),
+        type: id.startsWith("deletion") ? "upload.delete" : "test.job",
+      });
+      const queue = [1, 2, 3, 4]
+        .map((n) => row(`deletion-${n}`))
+        .concat([1, 2, 3].map((n) => row(`other-${n}`)));
+      repository.claimOutboxJobs.mockImplementation(async (_db, options) => {
+        const claimed = queue
+          .filter((entry) => options.types.includes(entry.type))
+          .slice(0, options.limit);
+        for (const entry of claimed) queue.splice(queue.indexOf(entry), 1);
+        return claimed;
+      });
+      const started: string[] = [];
+      const worker = runOutboxWorker({
+        ...baseOptions,
+        signal: controller.signal,
+        concurrency,
+        handlerTimeoutMsByType: { "upload.delete": deletionTimeoutMs },
+        shutdownGraceMs: 1,
+        shutdownSettleMs: 1,
+        handlers: {
+          "email.password-reset": async () => undefined,
+          "test.job": async ({ id }) => void started.push(id),
+          // Storage takes the request and never answers.
+          "upload.delete": ({ id }) => {
+            started.push(id);
+            return new Promise<void>(() => undefined);
+          },
+        },
+      });
+      try {
+        await vi.waitFor(() =>
+          expect(started.length).toBeGreaterThanOrEqual(4),
+        );
+        expect(started.slice(0, 4)).toEqual(first);
+      } finally {
+        controller.abort();
+        await worker;
+      }
+    },
+  );
+
   it("fills a freed slot while a slow job is still running", async () => {
     const controller = new AbortController();
     let releaseSlow!: () => void;

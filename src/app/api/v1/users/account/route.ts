@@ -15,9 +15,15 @@ import { requireAuth } from "@/lib/api/auth";
 import { errorResponse, BadRequestError } from "@/lib/errors";
 import { createLogger } from "@/lib/logger";
 import { enqueueUploadDeletion } from "@/lib/uploads/lifecycle";
-import { enqueueExportFileDeletion } from "@/lib/account-export/attempt-files";
+import {
+  enqueueExportFileDeletion,
+  exportFileDeletion,
+} from "@/lib/account-export/attempt-files";
 import { enqueueOutboxJob } from "@/lib/outbox/enqueue";
-import { enqueueThumbnailDeletion } from "@/lib/thumbnails/outbox-handler";
+import {
+  dropThumbnailCandidates,
+  enqueueThumbnailDeletion,
+} from "@/lib/thumbnails/outbox-handler";
 import { UploadAssetStatus } from "@/generated/prisma/client";
 
 const logger = createLogger("users/account");
@@ -95,6 +101,11 @@ export async function DELETE(request: NextRequest) {
 
     // Use transaction for atomic deletion
     await prisma.$transaction(async (tx) => {
+      // The canvases first, as a job that installs a preview locks them: no
+      // preview lands after its canvas is read, and neither waits for the other.
+      await tx.$queryRaw`
+        SELECT "id" FROM "Canvas" WHERE "userId" = ${userId} ORDER BY "id" FOR UPDATE
+      `;
       // Cancelled first: the row locks wait for a completion in progress, and
       // no attempt can install an archive after them.
       const accountExports = await tx.accountExport.updateManyAndReturn({
@@ -110,14 +121,14 @@ export async function DELETE(request: NextRequest) {
       });
       for (const accountExport of accountExports) {
         if (!accountExport.storageKey) continue;
-        await enqueueOutboxJob(tx, {
-          type: "account-export.delete",
-          dedupeKey: `account-export.account-delete:${accountExport.id}`,
-          payload: {
+        await enqueueOutboxJob(
+          tx,
+          exportFileDeletion({
+            dedupeKey: `account-export.account-delete:${accountExport.id}`,
             storageMode: accountExport.storageMode,
             storageKey: accountExport.storageKey,
-          },
-        });
+          }),
+        );
       }
       await enqueueExportFileDeletion(tx, accountExports, "account");
       // Get all user's canvases
@@ -132,6 +143,8 @@ export async function DELETE(request: NextRequest) {
           await enqueueThumbnailDeletion(tx, canvas.thumbnailKey);
         }
       }
+
+      await dropThumbnailCandidates(tx, { canvasId: { in: canvasIds } });
 
       // Every upload that goes with the account: the user's own, and those
       // collaborators added to the user's canvases (the canvas delete below

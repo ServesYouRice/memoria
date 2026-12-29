@@ -641,3 +641,108 @@ describe("alwaysThinks", () => {
     );
   });
 });
+
+describe("a model that refuses the thinking setting", () => {
+  const refusal = (message: string) =>
+    jsonResponse({ error: { message } }, 400);
+  function answers(...responses: Response[]) {
+    const fetchMock = vi.fn(async () => responses.shift()!);
+    vi.stubGlobal("fetch", fetchMock);
+    const sent = () =>
+      fetchMock.mock.calls.map((call) =>
+        JSON.parse(String((call as unknown as [string, RequestInit])[1].body)),
+      );
+    return { fetchMock, sent };
+  }
+  const image = {
+    image: new Uint8Array([1]),
+    mimeType: "image/png",
+    prompt: "Read",
+    system: "You read",
+    maxTokens: 80,
+  };
+  const claude = {
+    provider: ModelProvider.ANTHROPIC,
+    model: "claude-haiku-5-5",
+    apiKey: "k",
+    baseUrl: "https://api.anthropic.com",
+  };
+  const gpt = {
+    provider: ModelProvider.OPENAI,
+    model: "gpt-5.4-mini",
+    apiKey: "k",
+    baseUrl: "https://api.openai.com/v1",
+  };
+  const claudeAnswer = () =>
+    jsonResponse({ content: [{ type: "text", text: "ok" }] });
+  const gptAnswer = () =>
+    jsonResponse({ choices: [{ message: { content: "ok" } }] });
+
+  it.each([
+    [
+      "Anthropic text",
+      () => anthropicAdapter.generateText(claude, request),
+      claudeAnswer,
+      ["output_config", "thinking"],
+    ],
+    [
+      "Anthropic image",
+      () => anthropicAdapter.readImage!(claude, image),
+      claudeAnswer,
+      ["output_config", "thinking"],
+    ],
+    [
+      "OpenAI text",
+      () => openAiCompatibleAdapter.generateText(gpt, request),
+      gptAnswer,
+      ["reasoning_effort"],
+    ],
+    [
+      "OpenAI image",
+      () => openAiCompatibleAdapter.readImage!(gpt, image),
+      gptAnswer,
+      ["reasoning_effort"],
+    ],
+  ])("is asked once more without it: %s", async (_name, ask, answer, keys) => {
+    const { sent } = answers(
+      refusal("The thinking setting is not supported by this model"),
+      answer(),
+    );
+    await expect(ask()).resolves.toBe("ok");
+    const [first, second] = sent();
+    for (const key of keys) {
+      expect(first).toHaveProperty(key);
+      expect(second).not.toHaveProperty(key);
+      delete first[key];
+    }
+    // Everything else is the same request.
+    expect(second).toEqual(first);
+    expect(sent()).toHaveLength(2);
+  });
+
+  it("is not asked a third time, and the second answer is the reason", async () => {
+    const { fetchMock } = answers(
+      refusal("thinking is not supported"),
+      refusal("Your credit balance is too low"),
+    );
+    await expect(
+      anthropicAdapter.generateText(claude, request),
+    ).rejects.toMatchObject({ hint: "credit" });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    ["another refusal", claude, "The model claude-haiku-5-5 does not exist"],
+    [
+      "a request that had no such setting",
+      { ...claude, model: "claude-haiku-4-5" },
+      "thinking is required",
+    ],
+  ])("is not asked again after %s", async (_name, config, message) => {
+    const { fetchMock } = answers(refusal(message));
+    await expect(
+      anthropicAdapter.generateText(config, request),
+    ).rejects.toBeInstanceOf(AiUpstreamError);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+});

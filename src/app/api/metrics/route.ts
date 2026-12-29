@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
+import { failingFileDeletionsWhere } from "@/lib/outbox/file-deletion";
 import { hasInternalOperationsAccess } from "@/lib/operations/internal-auth";
 import { evaluateReadiness } from "@/lib/operations/readiness";
 import {
@@ -58,22 +59,27 @@ export async function GET(request: Request) {
 
   let oldestPending: { nextRunAt: Date } | null = null;
   let deadJobs = 0;
+  let failingFileDeletions = 0;
   let aiActions24h = 0;
   let databaseMetricsAvailable = 1;
   try {
-    [oldestPending, deadJobs, aiActions24h] = await Promise.all([
-      prisma.outboxJob.findFirst({
-        where: { status: "PENDING" },
-        orderBy: { nextRunAt: "asc" },
-        select: { nextRunAt: true },
-      }),
-      prisma.outboxJob.count({ where: { status: "DEAD" } }),
-      prisma.agentAction.count({
-        where: {
-          createdAt: { gte: new Date(Date.now() - 24 * 60 * 60 * 1_000) },
-        },
-      }),
-    ]);
+    [oldestPending, deadJobs, failingFileDeletions, aiActions24h] =
+      await Promise.all([
+        prisma.outboxJob.findFirst({
+          where: { status: "PENDING" },
+          orderBy: { nextRunAt: "asc" },
+          select: { nextRunAt: true },
+        }),
+        prisma.outboxJob.count({ where: { status: "DEAD" } }),
+        prisma.outboxJob.count({
+          where: failingFileDeletionsWhere(new Date()),
+        }),
+        prisma.agentAction.count({
+          where: {
+            createdAt: { gte: new Date(Date.now() - 24 * 60 * 60 * 1_000) },
+          },
+        }),
+      ]);
   } catch {
     // Process and shared counters remain scrapeable during a database outage.
     databaseMetricsAvailable = 0;
@@ -174,6 +180,12 @@ export async function GET(request: Request) {
       "Number of outbox jobs requiring operator action.",
       "gauge",
       deadJobs,
+    ),
+    ...metricBlock(
+      "memoria_file_deletions_failing",
+      "Stored files whose deletion keeps failing and is still tried.",
+      "gauge",
+      failingFileDeletions,
     ),
     ...metricBlock(
       "memoria_database_metrics_available",

@@ -89,14 +89,14 @@ async function seed(installedRevision: bigint | null) {
     canvas,
     candidate,
     oldKey,
-    newKey: `thumbnails/${canvas.id}/${event.sequence}.png`,
+    newKey: `thumbnails/${canvas.id}/${event.sequence}-${candidate.id}.png`,
   };
 }
 
 const job = (candidateId: string) => ({ payload: { candidateId } }) as never;
 const deletionJob = (key: string) =>
-  prisma.outboxJob.findUnique({
-    where: { dedupeKey: `thumbnail.delete:${key}` },
+  prisma.outboxJob.findFirst({
+    where: { dedupeKey: { startsWith: `thumbnail.delete:${key}:` } },
   });
 
 describe("thumbnail install cleanup is durable", () => {

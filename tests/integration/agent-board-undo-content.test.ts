@@ -123,4 +123,33 @@ describe("undoing an agent-created board keeps user content", () => {
     await undo();
     expect(await boardExists(board.id)).toBe(false);
   });
+
+  it("deletes the board's preview, also one that is being stored", async () => {
+    const { board, undo } = await agentBoard("preview");
+    const thumbnailKey = `thumbnails/${board.id}/1.png`;
+    await prisma.canvas.update({
+      where: { id: board.id },
+      data: { thumbnailKey },
+    });
+    const candidate = await prisma.canvasThumbnailCandidate.create({
+      data: {
+        canvasId: board.id,
+        revision: 2n,
+        mimeType: "image/png",
+        bytes: Buffer.from("x"),
+      },
+    });
+    await undo();
+    const jobs = await prisma.outboxJob.findMany({
+      where: { type: "thumbnail.delete", dedupeKey: { contains: board.id } },
+    });
+    expect(
+      jobs.map(({ payload }) => (payload as { storageKey: string }).storageKey),
+    ).toEqual(
+      expect.arrayContaining([
+        thumbnailKey,
+        `thumbnails/${board.id}/2-${candidate.id}.png`,
+      ]),
+    );
+  });
 });

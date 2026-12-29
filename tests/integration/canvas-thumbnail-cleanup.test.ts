@@ -58,8 +58,8 @@ async function canvasWithThumbnail(userId: string) {
 }
 
 const thumbnailJob = (key: string) =>
-  prisma.outboxJob.findUnique({
-    where: { dedupeKey: `thumbnail.delete:${key}` },
+  prisma.outboxJob.findFirst({
+    where: { dedupeKey: { startsWith: `thumbnail.delete:${key}:` } },
   });
 
 describe("thumbnail cleanup on deletion", () => {
@@ -82,7 +82,7 @@ describe("thumbnail cleanup on deletion", () => {
       payload: { storageKey: thumbnailKey },
     });
     // The job works without the canvas row.
-    await createThumbnailDeleteHandler()(job!);
+    await createThumbnailDeleteHandler(prisma)(job!);
     expect(storage.deleted).toContain(thumbnailKey);
   });
 

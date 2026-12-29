@@ -90,6 +90,13 @@ groups:
         annotations:
           summary: Outbox jobs require operator action
           runbook_url: /docs/operations/observability.md#outbox
+      - alert: MemoriaFileDeletionFailing
+        expr: memoria_file_deletions_failing > 0
+        for: 1m
+        labels: { severity: critical, owner: delivery }
+        annotations:
+          summary: Files cannot be deleted from storage
+          runbook_url: /docs/operations/observability.md#outbox
       - alert: MemoriaOutboxHandlerTimeout
         expr: increase(memoria_outbox_handler_timeouts_total[10m]) > 0
         labels: { severity: warning, owner: delivery }

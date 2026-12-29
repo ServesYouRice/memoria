@@ -13,7 +13,12 @@ import {
   type Prisma,
   type PrismaClient,
 } from "@/generated/prisma/client";
-import { OutboxDeferError, type OutboxHandler } from "@/lib/outbox/types";
+import {
+  OutboxDeferError,
+  isLastAttempt,
+  type OutboxHandler,
+} from "@/lib/outbox/types";
+import { createLogger } from "@/lib/logger";
 import { enqueueOutboxJob } from "@/lib/outbox/enqueue";
 import {
   deletePrivateUploadObject,
@@ -31,7 +36,15 @@ import {
   accountExportBudgets,
   accountExportStaleWindowMs,
 } from "./constants";
-import { attemptStorageKey, enqueueAttemptFileDeletion } from "./attempt-files";
+import {
+  attemptStorageKey,
+  enqueueAttemptFileDeletion,
+  exportFileDeletion,
+  lateDeletionDelayMs,
+  queuedDeletionDelayMs,
+} from "./attempt-files";
+
+const logger = createLogger("account-export");
 
 const buildPayloadSchema = z.object({ exportId: z.string().cuid() }).strict();
 const deletePayloadSchema = z
@@ -827,16 +840,16 @@ export function createAccountExportBuildHandler(
             storageKey: current?.storageKey,
           };
         }
-        await enqueueOutboxJob(tx, {
-          type: "account-export.delete",
-          dedupeKey: `account-export.delete:${exportId}`,
-          nextRunAt: expiresAt,
-          payload: {
+        await enqueueOutboxJob(
+          tx,
+          exportFileDeletion({
+            dedupeKey: `account-export.delete:${exportId}`,
+            nextRunAt: expiresAt,
             exportId,
             storageMode: exportRecord.storageMode,
             storageKey,
-          },
-        });
+          }),
+        );
         // An earlier attempt that died may have left its archive.
         await enqueueAttemptFileDeletion(tx, {
           accountExport: exportRecord,
@@ -902,7 +915,8 @@ export function createAccountExportBuildHandler(
         return;
       }
       const terminal =
-        error instanceof ExportLimitError || job.attempts >= job.maxAttempts;
+        error instanceof ExportLimitError ||
+        isLastAttempt(job, context?.signal);
       // A cancellation, a newer attempt or its completion wins over this
       // attempt's late failure (startedAt is TIMESTAMP(3), so the Date
       // round-trips exactly).
@@ -948,6 +962,33 @@ export function createAccountExportDeleteHandler(
 ): OutboxHandler {
   return async (job, context) => {
     const payload = deletePayloadSchema.parse(job.payload);
+    // A late deletion waits until no attempt can still write the file. This
+    // worker runs the attempts, so its own delay counts, not the one of the
+    // process that queued the job.
+    const queuedDelayMs = queuedDeletionDelayMs(job.dedupeKey);
+    const delayMs = lateDeletionDelayMs();
+    if (queuedDelayMs !== null && queuedDelayMs !== delayMs) {
+      logger.warn(
+        { jobId: job.id, queuedDelayMs, delayMs },
+        "ACCOUNT_EXPORT_TIMEOUT_MS differs between the web process and the worker; set the same value for both",
+      );
+      const due = new Date(job.createdAt.getTime() + delayMs);
+      if (due.getTime() > Date.now()) {
+        throw new OutboxDeferError(due, "An export attempt may still run");
+      }
+    }
+    if (!payload.exportId) {
+      // Meant for what a failed attempt left. A finished export's own file is
+      // deleted by the job that names the export.
+      const inUse = await prisma.accountExport.findFirst({
+        where: {
+          storageKey: payload.storageKey,
+          status: AccountExportStatus.COMPLETED,
+        },
+        select: { id: true },
+      });
+      if (inUse) return;
+    }
     await deletePrivateUploadObject(
       payload.storageMode,
       payload.storageKey,
