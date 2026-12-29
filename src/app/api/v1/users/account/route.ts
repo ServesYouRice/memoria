@@ -15,7 +15,10 @@ import { requireAuth } from "@/lib/api/auth";
 import { errorResponse, BadRequestError } from "@/lib/errors";
 import { createLogger } from "@/lib/logger";
 import { enqueueUploadDeletion } from "@/lib/uploads/lifecycle";
-import { enqueueExportFileDeletion } from "@/lib/account-export/attempt-files";
+import {
+  enqueueExportFileDeletion,
+  exportFileDeletion,
+} from "@/lib/account-export/attempt-files";
 import { enqueueOutboxJob } from "@/lib/outbox/enqueue";
 import { enqueueThumbnailDeletion } from "@/lib/thumbnails/outbox-handler";
 import { UploadAssetStatus } from "@/generated/prisma/client";
@@ -110,14 +113,14 @@ export async function DELETE(request: NextRequest) {
       });
       for (const accountExport of accountExports) {
         if (!accountExport.storageKey) continue;
-        await enqueueOutboxJob(tx, {
-          type: "account-export.delete",
-          dedupeKey: `account-export.account-delete:${accountExport.id}`,
-          payload: {
+        await enqueueOutboxJob(
+          tx,
+          exportFileDeletion({
+            dedupeKey: `account-export.account-delete:${accountExport.id}`,
             storageMode: accountExport.storageMode,
             storageKey: accountExport.storageKey,
-          },
-        });
+          }),
+        );
       }
       await enqueueExportFileDeletion(tx, accountExports, "account");
       // Get all user's canvases

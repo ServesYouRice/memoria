@@ -19,9 +19,10 @@ vi.mock("@/lib/operations/runtime-metrics", () => ({
     websocket_active_canvases: 0,
   }),
 }));
+const countJobs = vi.hoisted(() => vi.fn(async (_query: unknown) => 0));
 vi.mock("@/lib/db", () => ({
   prisma: {
-    outboxJob: { findFirst: async () => null, count: async () => 0 },
+    outboxJob: { findFirst: async () => null, count: countJobs },
     agentAction: { count: async () => 0 },
   },
 }));
@@ -54,5 +55,24 @@ describe("GET /api/metrics backup age", () => {
     expect(value).toBeGreaterThanOrEqual(59);
     expect(value).toBeLessThan(120);
     expect(lines).toContain("memoria_backup_last_success_known 1");
+  });
+});
+
+describe("export files that cannot be deleted", () => {
+  it("are reported while their job is still tried, not only when it is dead", async () => {
+    countJobs.mockImplementation(async (query) =>
+      JSON.stringify(query).includes('"account-export.delete"') ? 2 : 0,
+    );
+    const res = await GET(new Request("http://localhost/api/metrics"));
+    const body = await res.text();
+    expect(body).toMatch(/^memoria_export_file_deletions_failing 2$/m);
+    expect(body).toMatch(/^memoria_outbox_dead_jobs 0$/m);
+    expect(countJobs).toHaveBeenCalledWith({
+      where: {
+        type: "account-export.delete",
+        status: { in: ["PENDING", "RUNNING"] },
+        attempts: { gte: 8 },
+      },
+    });
   });
 });

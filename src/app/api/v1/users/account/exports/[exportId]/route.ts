@@ -6,7 +6,10 @@ import { requireAuth } from "@/lib/api/auth";
 import { withApiHandler } from "@/lib/api/route-handler";
 import { NotFoundError } from "@/lib/errors";
 import { closeAbandonedAccountExports } from "@/lib/account-export/abandoned";
-import { enqueueExportFileDeletion } from "@/lib/account-export/attempt-files";
+import {
+  enqueueExportFileDeletion,
+  exportFileDeletion,
+} from "@/lib/account-export/attempt-files";
 import { accountExportResponse } from "@/lib/account-export/response";
 import { enqueueOutboxJob } from "@/lib/outbox/enqueue";
 
@@ -47,15 +50,15 @@ export const DELETE = withApiHandler(async (_request, context: Context) => {
     // Read from the update: its row lock shows a start or a completion that
     // happened since the read above.
     if (updated.storageKey) {
-      await enqueueOutboxJob(tx, {
-        type: "account-export.delete",
-        dedupeKey: `account-export.cancel-delete:${exportId}`,
-        payload: {
+      await enqueueOutboxJob(
+        tx,
+        exportFileDeletion({
+          dedupeKey: `account-export.cancel-delete:${exportId}`,
           exportId,
           storageMode: updated.storageMode,
           storageKey: updated.storageKey,
-        },
-      });
+        }),
+      );
     }
     // An attempt that died may have left a file the row does not name.
     await enqueueExportFileDeletion(tx, [updated], "cancelled");

@@ -1,6 +1,53 @@
 import type { Prisma, PrismaClient } from "@/generated/prisma/client";
 import { enqueueOutboxJobs } from "@/lib/outbox/enqueue";
+import type { EnqueueOutboxInput } from "@/lib/outbox/types";
 import { accountExportStaleWindowMs } from "./constants";
+
+export const EXPORT_FILE_DELETE_JOB = "account-export.delete";
+
+/**
+ * Pauses double from a second and stay at an hour from the 13th on, so this
+ * many tries last two days. Nobody else looks for these files: when the job
+ * gives up, a private archive stays in storage until a person replays it.
+ */
+export const EXPORT_FILE_DELETE_ATTEMPTS = 60;
+
+/** From this many failures (about two minutes) the deletion raises an alert. */
+export const EXPORT_FILE_DELETE_ALERT_ATTEMPTS = 8;
+
+/** The job that deletes one archive. Every deletion is queued through this. */
+export function exportFileDeletion(input: {
+  dedupeKey: string;
+  storageMode: string;
+  storageKey: string;
+  /** The export to mark EXPIRED once its file is gone. */
+  exportId?: string;
+  nextRunAt?: Date;
+}): EnqueueOutboxInput {
+  const { dedupeKey, nextRunAt, ...payload } = input;
+  return {
+    type: EXPORT_FILE_DELETE_JOB,
+    dedupeKey,
+    payload,
+    maxAttempts: EXPORT_FILE_DELETE_ATTEMPTS,
+    ...(nextRunAt ? { nextRunAt } : {}),
+  };
+}
+
+/** From closing an export until its last attempt must have ended. */
+export function lateDeletionDelayMs(): number {
+  return accountExportStaleWindowMs() + 60_000;
+}
+
+/**
+ * The delay a late deletion was queued with, or null for any other. It is part
+ * of the key because the process that queues it may know another
+ * ACCOUNT_EXPORT_TIMEOUT_MS than the worker, whose setting is the true one.
+ */
+export function queuedDeletionDelayMs(dedupeKey: string | null) {
+  const match = /:late:(\d+)$/.exec(dedupeKey ?? "");
+  return match ? Number(match[1]) : null;
+}
 
 /** The build job, as far as the names of its archives need it. */
 export interface BuildJobAttempts {
@@ -50,9 +97,8 @@ export async function enqueueAttemptFileDeletion(
   },
 ) {
   const { accountExport, job, reason } = input;
-  const afterLastAttempt = new Date(
-    Date.now() + accountExportStaleWindowMs() + 60_000,
-  );
+  const delayMs = lateDeletionDelayMs();
+  const afterLastAttempt = new Date(Date.now() + delayMs);
   const numbers = Array.from(
     { length: Math.max(job.attempts, job.maxAttempts) },
     (_, index) => index + 1,
@@ -63,15 +109,14 @@ export async function enqueueAttemptFileDeletion(
       const storageKey = attemptStorageKey(accountExport, job.id, attempt);
       if (storageKey === input.keepStorageKey) return [];
       const dedupeKey = `account-export.attempt-delete:${reason}:${accountExport.id}:${job.id}-${attempt}`;
-      const payload = { storageMode: accountExport.storageMode, storageKey };
+      const file = { storageMode: accountExport.storageMode, storageKey };
       return [
-        { type: "account-export.delete", dedupeKey, payload },
-        {
-          type: "account-export.delete",
-          dedupeKey: `${dedupeKey}:late`,
-          payload,
+        exportFileDeletion({ dedupeKey, ...file }),
+        exportFileDeletion({
+          dedupeKey: `${dedupeKey}:late:${delayMs}`,
+          ...file,
           nextRunAt: afterLastAttempt,
-        },
+        }),
       ];
     }),
   );

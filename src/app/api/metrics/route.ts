@@ -1,5 +1,9 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
+import {
+  EXPORT_FILE_DELETE_ALERT_ATTEMPTS,
+  EXPORT_FILE_DELETE_JOB,
+} from "@/lib/account-export/attempt-files";
 import { hasInternalOperationsAccess } from "@/lib/operations/internal-auth";
 import { evaluateReadiness } from "@/lib/operations/readiness";
 import {
@@ -58,22 +62,31 @@ export async function GET(request: Request) {
 
   let oldestPending: { nextRunAt: Date } | null = null;
   let deadJobs = 0;
+  let failingExportDeletions = 0;
   let aiActions24h = 0;
   let databaseMetricsAvailable = 1;
   try {
-    [oldestPending, deadJobs, aiActions24h] = await Promise.all([
-      prisma.outboxJob.findFirst({
-        where: { status: "PENDING" },
-        orderBy: { nextRunAt: "asc" },
-        select: { nextRunAt: true },
-      }),
-      prisma.outboxJob.count({ where: { status: "DEAD" } }),
-      prisma.agentAction.count({
-        where: {
-          createdAt: { gte: new Date(Date.now() - 24 * 60 * 60 * 1_000) },
-        },
-      }),
-    ]);
+    [oldestPending, deadJobs, failingExportDeletions, aiActions24h] =
+      await Promise.all([
+        prisma.outboxJob.findFirst({
+          where: { status: "PENDING" },
+          orderBy: { nextRunAt: "asc" },
+          select: { nextRunAt: true },
+        }),
+        prisma.outboxJob.count({ where: { status: "DEAD" } }),
+        prisma.outboxJob.count({
+          where: {
+            type: EXPORT_FILE_DELETE_JOB,
+            status: { in: ["PENDING", "RUNNING"] },
+            attempts: { gte: EXPORT_FILE_DELETE_ALERT_ATTEMPTS },
+          },
+        }),
+        prisma.agentAction.count({
+          where: {
+            createdAt: { gte: new Date(Date.now() - 24 * 60 * 60 * 1_000) },
+          },
+        }),
+      ]);
   } catch {
     // Process and shared counters remain scrapeable during a database outage.
     databaseMetricsAvailable = 0;
@@ -174,6 +187,12 @@ export async function GET(request: Request) {
       "Number of outbox jobs requiring operator action.",
       "gauge",
       deadJobs,
+    ),
+    ...metricBlock(
+      "memoria_export_file_deletions_failing",
+      "Account export files whose deletion keeps failing and is still tried.",
+      "gauge",
+      failingExportDeletions,
     ),
     ...metricBlock(
       "memoria_database_metrics_available",
