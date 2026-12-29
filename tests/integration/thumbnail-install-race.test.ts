@@ -165,7 +165,7 @@ describe("thumbnail install race", () => {
         select: { thumbnailKey: true, thumbnailRevision: true },
       }),
     ).toEqual({
-      thumbnailKey: `thumbnails/${canvas.id}/0.jpg`,
+      thumbnailKey: `thumbnails/${canvas.id}/0-${candidate.id}.jpg`,
       thumbnailRevision: 0n,
     });
   });

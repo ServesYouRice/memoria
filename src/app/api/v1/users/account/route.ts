@@ -20,7 +20,10 @@ import {
   exportFileDeletion,
 } from "@/lib/account-export/attempt-files";
 import { enqueueOutboxJob } from "@/lib/outbox/enqueue";
-import { enqueueThumbnailDeletion } from "@/lib/thumbnails/outbox-handler";
+import {
+  dropThumbnailCandidates,
+  enqueueThumbnailDeletion,
+} from "@/lib/thumbnails/outbox-handler";
 import { UploadAssetStatus } from "@/generated/prisma/client";
 
 const logger = createLogger("users/account");
@@ -135,6 +138,8 @@ export async function DELETE(request: NextRequest) {
           await enqueueThumbnailDeletion(tx, canvas.thumbnailKey);
         }
       }
+
+      await dropThumbnailCandidates(tx, { canvasId: { in: canvasIds } });
 
       // Every upload that goes with the account: the user's own, and those
       // collaborators added to the user's canvases (the canvas delete below

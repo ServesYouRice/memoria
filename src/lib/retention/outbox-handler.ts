@@ -10,6 +10,7 @@ import { lockCanvasForMutation } from "@/lib/canvas/mutation-lock";
 import { purgeCanvas } from "@/lib/canvas/purge-canvas";
 import { pruneCompletedOutboxJobs } from "@/lib/outbox/repository";
 import type { OutboxHandler, OutboxHandlerContext } from "@/lib/outbox/types";
+import { dropThumbnailCandidates } from "@/lib/thumbnails/outbox-handler";
 import { sweepOrphanPageCaptures } from "@/lib/services/page-capture";
 import {
   LAUNCH_LIMITS,
@@ -222,12 +223,14 @@ export function createMaintenanceRetentionHandler(
       { deadlineAt, signal: context?.signal },
     );
     const candidatesRemain = await runBatchedRetention(
-      () => prisma.$executeRaw`
-        DELETE FROM "CanvasThumbnailCandidate" WHERE "id" IN (
-          SELECT "id" FROM "CanvasThumbnailCandidate" WHERE "createdAt" < ${candidateCutoff}
-          ORDER BY "createdAt" ASC LIMIT ${RETENTION_BATCH_SIZE}
-        )
-      `,
+      () =>
+        prisma.$transaction((tx) =>
+          dropThumbnailCandidates(
+            tx,
+            { createdAt: { lt: candidateCutoff } },
+            RETENTION_BATCH_SIZE,
+          ),
+        ),
       { deadlineAt, signal: context?.signal },
     );
     const checkpointsRemain = await pruneWorkspaceCheckpoints(prisma, {

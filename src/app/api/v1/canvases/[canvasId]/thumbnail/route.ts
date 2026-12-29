@@ -8,7 +8,11 @@ import {
   errorResponse,
 } from "@/lib/errors";
 import { enqueueOutboxJob } from "@/lib/outbox/enqueue";
-import { enqueueThumbnailDeletion } from "@/lib/thumbnails/outbox-handler";
+import { lockCanvasForMutation } from "@/lib/canvas/mutation-lock";
+import {
+  dropThumbnailCandidates,
+  enqueueThumbnailDeletion,
+} from "@/lib/thumbnails/outbox-handler";
 import { readPrivateUploadObject } from "@/lib/uploads/private-storage";
 import { z } from "zod";
 
@@ -97,7 +101,7 @@ export async function POST(request: NextRequest, { params }: RouteContext) {
       await enqueueOutboxJob(tx, {
         type: "thumbnail.store",
         payload: { candidateId: candidate.id },
-        dedupeKey: `thumbnail.store:${canvasId}:${revision}`,
+        dedupeKey: `thumbnail.store:${canvasId}:${revision}:${candidate.id}`,
       });
       return { queued: true as const, revision };
     });
@@ -119,6 +123,8 @@ export async function DELETE(request: NextRequest, { params }: RouteContext) {
     const { userId } = await requireAuth();
     const { canvasId } = await params;
     await prisma.$transaction(async (tx) => {
+      // A preview installed after the read below would lose its file's name.
+      await lockCanvasForMutation(tx, canvasId);
       const canvas = await tx.canvas.findUnique({
         where: { id: canvasId, deletedAt: null },
         select: { userId: true, thumbnailKey: true },
@@ -130,7 +136,7 @@ export async function DELETE(request: NextRequest, { params }: RouteContext) {
         where: { id: canvasId },
         data: { thumbnailKey: null, thumbnailRevision: 0 },
       });
-      await tx.canvasThumbnailCandidate.deleteMany({ where: { canvasId } });
+      await dropThumbnailCandidates(tx, { canvasId });
       if (canvas.thumbnailKey) {
         await enqueueThumbnailDeletion(tx, canvas.thumbnailKey);
       }

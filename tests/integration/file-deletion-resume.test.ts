@@ -16,7 +16,6 @@ import {
   OPERATOR_CANCELLED,
   resumeFileDeletions,
 } from "@/lib/outbox/file-deletion";
-import { OutboxDeferError } from "@/lib/outbox/types";
 import { createThumbnailDeleteHandler } from "@/lib/thumbnails/outbox-handler";
 import { createUploadDeleteHandler } from "@/lib/uploads/outbox-handler";
 import { writePrivateUploadObject } from "@/lib/uploads/private-storage";
@@ -225,7 +224,7 @@ describe("a late deletion of a file that is in use again", () => {
     expect(await stored(storageKey)).toBe(false);
   });
 
-  it("leaves a preview that is stored again under the same key", async () => {
+  it("leaves a preview that a canvas shows", async () => {
     const { canvas } = await owner();
     const storageKey = `thumbnails/${canvas.id}/5.png`;
     await store(storageKey);
@@ -233,19 +232,6 @@ describe("a late deletion of a file that is in use again", () => {
       createThumbnailDeleteHandler(prisma)(
         await queued({ type: "thumbnail.delete", payload: { storageKey } }),
       );
-    // On its way: the worker may have written the file already.
-    const candidate = await prisma.canvasThumbnailCandidate.create({
-      data: {
-        canvasId: canvas.id,
-        revision: 5n,
-        mimeType: "image/png",
-        bytes: Buffer.from("x"),
-      },
-    });
-    await expect(run()).rejects.toBeInstanceOf(OutboxDeferError);
-    await prisma.canvasThumbnailCandidate.delete({
-      where: { id: candidate.id },
-    });
     // Installed.
     await prisma.canvas.update({
       where: { id: canvas.id },

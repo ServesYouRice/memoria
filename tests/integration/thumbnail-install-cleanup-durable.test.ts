@@ -89,7 +89,7 @@ async function seed(installedRevision: bigint | null) {
     canvas,
     candidate,
     oldKey,
-    newKey: `thumbnails/${canvas.id}/${event.sequence}.png`,
+    newKey: `thumbnails/${canvas.id}/${event.sequence}-${candidate.id}.png`,
   };
 }
 

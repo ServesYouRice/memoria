@@ -104,6 +104,7 @@ describe("Account routes /api/v1/users/account (IMP-057)", () => {
           findMany: prismaMocks.txCanvasFindMany,
           deleteMany: prismaMocks.txCanvasDeleteMany,
         },
+        canvasThumbnailCandidate: { findMany: async () => [] },
         canvasItem: {
           findMany: prismaMocks.txCanvasItemFindMany,
           update: prismaMocks.txCanvasItemUpdate,

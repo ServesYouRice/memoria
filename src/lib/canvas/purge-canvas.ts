@@ -1,6 +1,9 @@
 import type { Prisma } from "@/generated/prisma/client";
 import { releaseCanvasUploads } from "@/lib/uploads/lifecycle";
-import { enqueueThumbnailDeletion } from "@/lib/thumbnails/outbox-handler";
+import {
+  dropThumbnailCandidates,
+  enqueueThumbnailDeletion,
+} from "@/lib/thumbnails/outbox-handler";
 import { lockCanvasForMutation } from "@/lib/canvas/mutation-lock";
 
 /**
@@ -27,6 +30,7 @@ export async function purgeCanvas(
   // PDF (IMP-110) are uploads of the card's own canvas, so they need no
   // per-item release (`releasePdfUploadsOf` releases a subset of these).
   await releaseCanvasUploads(tx, canvasId);
+  await dropThumbnailCandidates(tx, { canvasId });
   const deleted = await tx.canvas.delete({ where: { id: canvasId } });
   // Nothing references the stored thumbnail once the row is gone.
   if (deleted.thumbnailKey) {
