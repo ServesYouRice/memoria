@@ -136,11 +136,13 @@ or repeated claim failure is critical. Provider timeouts and lease loss warn
 immediately. Inspect the protected outbox control, resolve the underlying
 provider/dependency issue, then replay only safe dead jobs.
 
-`MemoriaExportFileDeletionFailing` fires when deleting an account export's file
-has failed eight times, after about two minutes. The deletion goes on by itself
-for two days, at most an hour apart, so once storage answers again there is
-nothing to replay and the alert clears. Only after two days does the job become
-a dead letter.
+`MemoriaFileDeletionFailing` fires when deleting a stored file (an upload, a
+canvas preview or an account export) has failed eight times, after about two
+minutes. The deletion goes on by itself for two days, at most an hour apart, so
+once storage answers again there is nothing to replay and the alert clears.
+Only after two days does the job become a dead letter. It then names a file
+that is still in storage, perhaps of a deleted account: replay it, do not
+ignore it.
 
 ## Worker and scheduler heartbeat
 

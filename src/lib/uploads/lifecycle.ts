@@ -7,6 +7,7 @@ import {
 import { ApiError, ConflictError, NotFoundError } from "@/lib/errors";
 import { createLogger } from "@/lib/logger";
 import { enqueueOutboxJob } from "@/lib/outbox/enqueue";
+import { FILE_DELETION_ATTEMPTS } from "@/lib/outbox/file-deletion";
 
 const logger = createLogger("uploads/lifecycle");
 
@@ -392,6 +393,7 @@ export async function enqueueUploadDeletion(
         status: OutboxJobStatus.PENDING,
         payload: payload as Prisma.InputJsonValue,
         attempts: 0,
+        maxAttempts: FILE_DELETION_ATTEMPTS,
         nextRunAt: new Date(),
         completedAt: null,
         lastError: null,

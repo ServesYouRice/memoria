@@ -17,12 +17,15 @@ vi.mock("@/lib/logger", () => ({
   createLogger: () => ({ info: vi.fn(), warn, error: vi.fn() }),
 }));
 
-import {
-  EXPORT_FILE_DELETE_ALERT_ATTEMPTS,
-  EXPORT_FILE_DELETE_ATTEMPTS,
-  enqueueAttemptFileDeletion,
-} from "@/lib/account-export/attempt-files";
+import { enqueueAttemptFileDeletion } from "@/lib/account-export/attempt-files";
 import { createAccountExportDeleteHandler } from "@/lib/account-export/outbox-handler";
+import {
+  FILE_DELETION_ALERT_ATTEMPTS,
+  FILE_DELETION_ATTEMPTS,
+  FILE_DELETION_JOBS,
+  defaultMaxAttempts,
+} from "@/lib/outbox/file-deletion";
+import { DIRECT_UPLOAD_EXPIRE_JOB } from "@/lib/uploads/direct-upload";
 import { retryDelayMs } from "@/lib/outbox/repository";
 import { OutboxDeferError } from "@/lib/outbox/types";
 
@@ -69,7 +72,7 @@ afterEach(() => {
 describe("deleting an account export's file", () => {
   it("is tried for more than a day, with pauses that only grow", async () => {
     const pauses = Array.from(
-      { length: EXPORT_FILE_DELETE_ATTEMPTS - 1 },
+      { length: FILE_DELETION_ATTEMPTS - 1 },
       (_, index) => retryDelayMs(index + 1),
     );
     expect(pauses).toEqual([...pauses].sort((a, b) => a - b));
@@ -77,15 +80,28 @@ describe("deleting an account export's file", () => {
     expect(total).toBeGreaterThan(24 * 60 * MINUTE);
     // The alert still comes after minutes, not after those days.
     const untilAlert = pauses
-      .slice(0, EXPORT_FILE_DELETE_ALERT_ATTEMPTS - 1)
+      .slice(0, FILE_DELETION_ALERT_ATTEMPTS - 1)
       .reduce((sum, pause) => sum + pause, 0);
     expect(untilAlert).toBeLessThan(5 * MINUTE);
 
     const jobs = await queued(10 * MINUTE);
     expect(jobs).toHaveLength(2);
     for (const job of jobs) {
-      expect(job.maxAttempts).toBe(EXPORT_FILE_DELETE_ATTEMPTS);
+      expect(job.maxAttempts).toBe(FILE_DELETION_ATTEMPTS);
     }
+  });
+
+  it("has the same patience for every kind of stored file, and only for those", () => {
+    expect([...FILE_DELETION_JOBS].sort()).toEqual([
+      "account-export.delete",
+      "thumbnail.delete",
+      "upload.delete",
+      DIRECT_UPLOAD_EXPIRE_JOB,
+    ]);
+    for (const type of FILE_DELETION_JOBS) {
+      expect(defaultMaxAttempts(type)).toBe(FILE_DELETION_ATTEMPTS);
+    }
+    expect(defaultMaxAttempts("email.verification")).toBeUndefined();
   });
 
   it("runs late deletions at their time when both processes agree", async () => {

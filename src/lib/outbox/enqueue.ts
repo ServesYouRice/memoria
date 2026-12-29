@@ -1,4 +1,5 @@
 import type { Prisma, PrismaClient } from "@/generated/prisma/client";
+import { defaultMaxAttempts } from "./file-deletion";
 import type { EnqueueOutboxInput } from "./types";
 
 type TransactionClient = Prisma.TransactionClient | PrismaClient;
@@ -34,7 +35,7 @@ export async function enqueueOutboxJob(
     type: input.type,
     payload: input.payload as Prisma.InputJsonValue,
     dedupeKey: input.dedupeKey,
-    maxAttempts: input.maxAttempts,
+    maxAttempts: input.maxAttempts ?? defaultMaxAttempts(input.type),
     nextRunAt: input.nextRunAt,
   };
   if (!input.dedupeKey) return tx.outboxJob.create({ data });
@@ -60,7 +61,7 @@ export async function enqueueOutboxJobs(
       type: input.type,
       payload: input.payload as Prisma.InputJsonValue,
       dedupeKey: input.dedupeKey,
-      maxAttempts: input.maxAttempts,
+      maxAttempts: input.maxAttempts ?? defaultMaxAttempts(input.type),
       nextRunAt: input.nextRunAt,
     })),
     skipDuplicates: true,

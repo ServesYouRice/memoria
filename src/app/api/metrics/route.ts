@@ -1,9 +1,9 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import {
-  EXPORT_FILE_DELETE_ALERT_ATTEMPTS,
-  EXPORT_FILE_DELETE_JOB,
-} from "@/lib/account-export/attempt-files";
+  FILE_DELETION_ALERT_ATTEMPTS,
+  FILE_DELETION_JOBS,
+} from "@/lib/outbox/file-deletion";
 import { hasInternalOperationsAccess } from "@/lib/operations/internal-auth";
 import { evaluateReadiness } from "@/lib/operations/readiness";
 import {
@@ -62,11 +62,11 @@ export async function GET(request: Request) {
 
   let oldestPending: { nextRunAt: Date } | null = null;
   let deadJobs = 0;
-  let failingExportDeletions = 0;
+  let failingFileDeletions = 0;
   let aiActions24h = 0;
   let databaseMetricsAvailable = 1;
   try {
-    [oldestPending, deadJobs, failingExportDeletions, aiActions24h] =
+    [oldestPending, deadJobs, failingFileDeletions, aiActions24h] =
       await Promise.all([
         prisma.outboxJob.findFirst({
           where: { status: "PENDING" },
@@ -76,9 +76,9 @@ export async function GET(request: Request) {
         prisma.outboxJob.count({ where: { status: "DEAD" } }),
         prisma.outboxJob.count({
           where: {
-            type: EXPORT_FILE_DELETE_JOB,
+            type: { in: [...FILE_DELETION_JOBS] },
             status: { in: ["PENDING", "RUNNING"] },
-            attempts: { gte: EXPORT_FILE_DELETE_ALERT_ATTEMPTS },
+            attempts: { gte: FILE_DELETION_ALERT_ATTEMPTS },
           },
         }),
         prisma.agentAction.count({
@@ -189,10 +189,10 @@ export async function GET(request: Request) {
       deadJobs,
     ),
     ...metricBlock(
-      "memoria_export_file_deletions_failing",
-      "Account export files whose deletion keeps failing and is still tried.",
+      "memoria_file_deletions_failing",
+      "Stored files whose deletion keeps failing and is still tried.",
       "gauge",
-      failingExportDeletions,
+      failingFileDeletions,
     ),
     ...metricBlock(
       "memoria_database_metrics_available",

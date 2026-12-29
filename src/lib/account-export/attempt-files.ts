@@ -3,18 +3,6 @@ import { enqueueOutboxJobs } from "@/lib/outbox/enqueue";
 import type { EnqueueOutboxInput } from "@/lib/outbox/types";
 import { accountExportStaleWindowMs } from "./constants";
 
-export const EXPORT_FILE_DELETE_JOB = "account-export.delete";
-
-/**
- * Pauses double from a second and stay at an hour from the 13th on, so this
- * many tries last two days. Nobody else looks for these files: when the job
- * gives up, a private archive stays in storage until a person replays it.
- */
-export const EXPORT_FILE_DELETE_ATTEMPTS = 60;
-
-/** From this many failures (about two minutes) the deletion raises an alert. */
-export const EXPORT_FILE_DELETE_ALERT_ATTEMPTS = 8;
-
 /** The job that deletes one archive. Every deletion is queued through this. */
 export function exportFileDeletion(input: {
   dedupeKey: string;
@@ -26,10 +14,9 @@ export function exportFileDeletion(input: {
 }): EnqueueOutboxInput {
   const { dedupeKey, nextRunAt, ...payload } = input;
   return {
-    type: EXPORT_FILE_DELETE_JOB,
+    type: "account-export.delete",
     dedupeKey,
     payload,
-    maxAttempts: EXPORT_FILE_DELETE_ATTEMPTS,
     ...(nextRunAt ? { nextRunAt } : {}),
   };
 }

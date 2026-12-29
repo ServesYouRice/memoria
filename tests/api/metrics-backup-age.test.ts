@@ -28,6 +28,7 @@ vi.mock("@/lib/db", () => ({
 }));
 
 import { GET } from "@/app/api/metrics/route";
+import { FILE_DELETION_JOBS } from "@/lib/outbox/file-deletion";
 
 async function scrape() {
   const res = await GET(new Request("http://localhost/api/metrics"));
@@ -58,18 +59,18 @@ describe("GET /api/metrics backup age", () => {
   });
 });
 
-describe("export files that cannot be deleted", () => {
+describe("files that cannot be deleted", () => {
   it("are reported while their job is still tried, not only when it is dead", async () => {
     countJobs.mockImplementation(async (query) =>
-      JSON.stringify(query).includes('"account-export.delete"') ? 2 : 0,
+      JSON.stringify(query).includes('"upload.delete"') ? 2 : 0,
     );
     const res = await GET(new Request("http://localhost/api/metrics"));
     const body = await res.text();
-    expect(body).toMatch(/^memoria_export_file_deletions_failing 2$/m);
+    expect(body).toMatch(/^memoria_file_deletions_failing 2$/m);
     expect(body).toMatch(/^memoria_outbox_dead_jobs 0$/m);
     expect(countJobs).toHaveBeenCalledWith({
       where: {
-        type: "account-export.delete",
+        type: { in: [...FILE_DELETION_JOBS] },
         status: { in: ["PENDING", "RUNNING"] },
         attempts: { gte: 8 },
       },
