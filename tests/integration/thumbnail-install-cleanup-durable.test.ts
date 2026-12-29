@@ -95,8 +95,8 @@ async function seed(installedRevision: bigint | null) {
 
 const job = (candidateId: string) => ({ payload: { candidateId } }) as never;
 const deletionJob = (key: string) =>
-  prisma.outboxJob.findUnique({
-    where: { dedupeKey: `thumbnail.delete:${key}` },
+  prisma.outboxJob.findFirst({
+    where: { dedupeKey: { startsWith: `thumbnail.delete:${key}:` } },
   });
 
 describe("thumbnail install cleanup is durable", () => {

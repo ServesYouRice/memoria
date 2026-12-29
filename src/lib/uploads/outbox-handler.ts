@@ -4,6 +4,7 @@ import {
   type PrismaClient,
 } from "@/generated/prisma/client";
 import { createLogger } from "@/lib/logger";
+import { QUOTA_CHARGED_UPLOAD_STATUSES } from "./lifecycle";
 import { deletePrivateUploadObject } from "./private-storage";
 
 const logger = createLogger("uploads/delete");
@@ -21,6 +22,23 @@ export function createUploadDeleteHandler(prisma: PrismaClient): OutboxHandler {
       /** false: a FAILED upload whose quota failUploadReservation released. */
       quotaCharged?: boolean;
     };
+    // A job can run long after it was queued. No status leads back from
+    // DELETING or FAILED, so a file that is charged here is another one's, or
+    // one whose activation did succeed.
+    const inUse = await prisma.uploadAsset.findFirst({
+      where: {
+        storageKey: payload.storageKey,
+        status: { in: [...QUOTA_CHARGED_UPLOAD_STATUSES] },
+      },
+      select: { id: true },
+    });
+    if (inUse) {
+      logger.warn(
+        { jobId: job.id, assetId: inUse.id },
+        "Upload is in use; its file was not deleted",
+      );
+      return;
+    }
     await deletePrivateUploadObject(
       payload.storageMode,
       payload.storageKey,

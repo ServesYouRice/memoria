@@ -128,8 +128,8 @@ describe("thumbnail install race", () => {
       thumbnailRevision: newerRevision,
     });
     expect(
-      await prisma.outboxJob.findUnique({
-        where: { dedupeKey: `thumbnail.delete:${newerKey}` },
+      await prisma.outboxJob.findFirst({
+        where: { dedupeKey: { startsWith: `thumbnail.delete:${newerKey}:` } },
       }),
     ).toBeNull();
   });

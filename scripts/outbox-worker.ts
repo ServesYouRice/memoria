@@ -3,6 +3,7 @@ import { shutdownTelemetry, startTelemetry } from "../src/lib/telemetry/otel";
 import { closeRedisConnection } from "../src/lib/cache/redis-client";
 import { prisma } from "../src/lib/db";
 import { runOutboxWorker } from "../src/lib/outbox/worker";
+import { resumeFileDeletions } from "../src/lib/outbox/file-deletion";
 import { readOutboxQueueAges } from "../src/lib/outbox/repository";
 import { stopSignal } from "../src/lib/operations/worker-stop";
 import { createLogger } from "../src/lib/logger";
@@ -141,6 +142,15 @@ signal.addEventListener("abort", () => clearInterval(queueTimer), {
   once: true,
 });
 
+// Not worth stopping for: the daily maintenance job does the same.
+await resumeFileDeletions(prisma)
+  .then((count) => {
+    if (count > 0) logger.info({ count }, "File deletions given more tries");
+  })
+  .catch((error: unknown) =>
+    logger.warn({ error }, "File deletions could not be given more tries"),
+  );
+
 await runOutboxWorker({
   prisma,
   handlers: {
@@ -162,7 +172,7 @@ await runOutboxWorker({
     [AUTO_RETENTION_JOB]: createAutoRetentionHandler(prisma),
     "bookmark.refresh": createBookmarkRefreshHandler(prisma),
     "thumbnail.store": createThumbnailStoreHandler(prisma),
-    "thumbnail.delete": createThumbnailDeleteHandler(),
+    "thumbnail.delete": createThumbnailDeleteHandler(prisma),
     "account-export.build": createAccountExportBuildHandler(prisma),
     "account-export.delete": createAccountExportDeleteHandler(prisma),
     [UPLOAD_NOTE_JOB]: createUploadNoteHandler(prisma),

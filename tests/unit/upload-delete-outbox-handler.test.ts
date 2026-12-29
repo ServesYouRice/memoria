@@ -27,6 +27,7 @@ describe("idempotent upload deletion delivery", () => {
       uploadQuota: { updateMany: updateQuota },
     };
     const prisma = {
+      uploadAsset: { findFirst: vi.fn().mockResolvedValue(null) },
       $transaction: vi.fn(async (run) => run(tx)),
     } as never;
     const handler = createUploadDeleteHandler(prisma);
@@ -57,6 +58,7 @@ describe("idempotent upload deletion delivery", () => {
       uploadQuota: { updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
     };
     const prisma = {
+      uploadAsset: { findFirst: vi.fn().mockResolvedValue(null) },
       $transaction: vi.fn(async (run) => run(tx)),
     } as never;
     const handler = createUploadDeleteHandler(prisma);
@@ -89,6 +91,7 @@ describe("idempotent upload deletion delivery", () => {
         uploadQuota: { updateMany: updateQuota },
       };
       const prisma = {
+        uploadAsset: { findFirst: vi.fn().mockResolvedValue(null) },
         $transaction: vi.fn(async (run) => run(tx)),
       } as never;
       deleteObject.mockClear();

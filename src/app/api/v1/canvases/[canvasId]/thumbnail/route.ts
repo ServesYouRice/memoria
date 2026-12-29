@@ -8,6 +8,7 @@ import {
   errorResponse,
 } from "@/lib/errors";
 import { enqueueOutboxJob } from "@/lib/outbox/enqueue";
+import { enqueueThumbnailDeletion } from "@/lib/thumbnails/outbox-handler";
 import { readPrivateUploadObject } from "@/lib/uploads/private-storage";
 import { z } from "zod";
 
@@ -131,11 +132,7 @@ export async function DELETE(request: NextRequest, { params }: RouteContext) {
       });
       await tx.canvasThumbnailCandidate.deleteMany({ where: { canvasId } });
       if (canvas.thumbnailKey) {
-        await enqueueOutboxJob(tx, {
-          type: "thumbnail.delete",
-          payload: { storageKey: canvas.thumbnailKey },
-          dedupeKey: `thumbnail.delete:${canvas.thumbnailKey}`,
-        });
+        await enqueueThumbnailDeletion(tx, canvas.thumbnailKey);
       }
     });
     return NextResponse.json({ success: true });

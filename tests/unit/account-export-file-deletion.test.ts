@@ -53,7 +53,9 @@ async function queued(timeoutMs: number) {
 }
 
 const run = (job: object) =>
-  createAccountExportDeleteHandler({} as PrismaClient)({
+  createAccountExportDeleteHandler({
+    accountExport: { findFirst: async () => null },
+  } as unknown as PrismaClient)({
     id: "delete-1",
     createdAt: NOW,
     ...job,

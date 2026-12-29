@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { Prisma, PrismaClient } from "@/generated/prisma/client";
-import type { OutboxHandler } from "@/lib/outbox/types";
+import { nanoid } from "nanoid";
+import { OutboxDeferError, type OutboxHandler } from "@/lib/outbox/types";
 import { enqueueOutboxJob } from "@/lib/outbox/enqueue";
 import { lockCanvasForMutation } from "@/lib/canvas/mutation-lock";
 import {
@@ -17,7 +18,8 @@ const deleteSchema = z
  * Queue deletion of a stored thumbnail object. The job carries only the
  * storage key, so it still runs after the canvas row is gone; call it in the
  * transaction that drops the reference (thumbnail reset, canvas or account
- * deletion).
+ * deletion). A canvas can get the same key again (its canvas and revision), so
+ * an earlier deletion of that key must not swallow this one.
  */
 export function enqueueThumbnailDeletion(
   tx: Prisma.TransactionClient,
@@ -26,7 +28,7 @@ export function enqueueThumbnailDeletion(
   return enqueueOutboxJob(tx, {
     type: "thumbnail.delete",
     payload: { storageKey },
-    dedupeKey: `thumbnail.delete:${storageKey}`,
+    dedupeKey: `thumbnail.delete:${storageKey}:${nanoid()}`,
   });
 }
 
@@ -112,9 +114,33 @@ export function createThumbnailStoreHandler(
   };
 }
 
-export function createThumbnailDeleteHandler(): OutboxHandler {
+const THUMBNAIL_KEY = /^thumbnails\/([^/]+)\/(\d+)\.\w+$/;
+
+export function createThumbnailDeleteHandler(
+  prisma: PrismaClient,
+): OutboxHandler {
   return async (job, context) => {
     const { storageKey } = deleteSchema.parse(job.payload);
+    const [, canvasId, revision] = THUMBNAIL_KEY.exec(storageKey) ?? [];
+    if (canvasId && revision) {
+      // The candidate first: installing it removes it and names the file in
+      // one transaction, so whichever this read misses the next one sees.
+      const arriving = await prisma.canvasThumbnailCandidate.findFirst({
+        where: { canvasId, revision: BigInt(revision) },
+        select: { id: true },
+      });
+      if (arriving) {
+        throw new OutboxDeferError(
+          new Date(Date.now() + 60_000),
+          "The same preview is being stored again",
+        );
+      }
+      const inUse = await prisma.canvas.findFirst({
+        where: { id: canvasId, thumbnailKey: storageKey },
+        select: { id: true },
+      });
+      if (inUse) return;
+    }
     await deletePrivateUploadObject(
       process.env.UPLOAD_STORAGE || "local",
       storageKey,

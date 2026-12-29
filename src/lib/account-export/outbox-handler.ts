@@ -977,6 +977,18 @@ export function createAccountExportDeleteHandler(
         throw new OutboxDeferError(due, "An export attempt may still run");
       }
     }
+    if (!payload.exportId) {
+      // Meant for what a failed attempt left. A finished export's own file is
+      // deleted by the job that names the export.
+      const inUse = await prisma.accountExport.findFirst({
+        where: {
+          storageKey: payload.storageKey,
+          status: AccountExportStatus.COMPLETED,
+        },
+        select: { id: true },
+      });
+      if (inUse) return;
+    }
     await deletePrivateUploadObject(
       payload.storageMode,
       payload.storageKey,
