@@ -139,7 +139,8 @@ provider/dependency issue, then replay only safe dead jobs.
 `MemoriaFileDeletionFailing` fires when deleting a stored file (an upload, a
 canvas preview or an account export) has failed eight times, after about two
 minutes. The deletion goes on by itself for two days, at most an hour apart, so
-once storage answers again there is nothing to replay and the alert clears.
+once storage answers again there is nothing to replay and the alert clears
+within an hour. A worker runs one such deletion at a time.
 Only after two days does the job become a dead letter. It then names a file
 that is still in storage, perhaps of a deleted account: replay it, do not
 ignore it.

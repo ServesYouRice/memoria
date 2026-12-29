@@ -29,6 +29,25 @@ export class OutboxShutdownError extends Error {
   }
 }
 
+/**
+ * The signal for work that cannot be called back, such as a mail its server
+ * may have accepted already: a stopping worker does not abort it, so the
+ * worker waits for the real outcome. Throws when it is too late to begin.
+ */
+export function signalOnceBegun(signal: AbortSignal): AbortSignal {
+  signal.throwIfAborted();
+  const controller = new AbortController();
+  signal.addEventListener(
+    "abort",
+    () => {
+      if (signal.reason instanceof OutboxShutdownError) return;
+      controller.abort(signal.reason);
+    },
+    { once: true },
+  );
+  return controller.signal;
+}
+
 /** Whether a failure now is the job's last; a stopping worker returns it. */
 export function isLastAttempt(
   job: Pick<OutboxJob, "attempts" | "maxAttempts">,

@@ -22,11 +22,13 @@ export const FILE_DELETION_ATTEMPTS = 60;
 /** From this many failures (about two minutes) a deletion raises an alert. */
 export const FILE_DELETION_ALERT_ATTEMPTS = 8;
 
+export function isFileDeletion(type: string): boolean {
+  return (FILE_DELETION_JOBS as readonly string[]).includes(type);
+}
+
 /** The tries a job of this type gets unless its caller says otherwise. */
 export function defaultMaxAttempts(type: string): number | undefined {
-  return (FILE_DELETION_JOBS as readonly string[]).includes(type)
-    ? FILE_DELETION_ATTEMPTS
-    : undefined;
+  return isFileDeletion(type) ? FILE_DELETION_ATTEMPTS : undefined;
 }
 
 /** What the operations endpoint writes on a job a person cancelled. */

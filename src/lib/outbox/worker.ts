@@ -15,7 +15,8 @@ import {
 } from "./types";
 import { incrementOperationalCounter } from "@/lib/operations/runtime-metrics";
 import { withSpan } from "@/lib/telemetry/tracing";
-import { outboxJobClass } from "./job-class";
+import { isFileDeletion } from "./file-deletion";
+import { isMailJob, outboxJobClass } from "./job-class";
 
 const logger = createLogger("outbox-worker");
 
@@ -24,6 +25,12 @@ const JOB_OVERDUE_GRACE_MS = 60_000;
 
 /** How long jobs in hand may still finish once the worker is told to stop. */
 const SHUTDOWN_GRACE_MS = 5_000;
+/**
+ * A mail gets longer, because one cut off may arrive twice. With the settle
+ * time this leaves 5 of the 15 seconds in WORKER_STOP_DEADLINE_MS to close
+ * connections.
+ */
+const SHUTDOWN_MAIL_GRACE_MS = 7_000;
 /** How long an aborted handler may then clean up before it is left behind. */
 const SHUTDOWN_SETTLE_MS = 3_000;
 /**
@@ -31,6 +38,15 @@ const SHUTDOWN_SETTLE_MS = 3_000;
  * long before another worker may take it. Longer than WORKER_STOP_DEADLINE_MS.
  */
 const SHUTDOWN_RETRY_DELAY_MS = 20_000;
+
+/**
+ * A deletion that storage does not answer holds its slot until its deadline.
+ * One slot for all of them leaves the others to the rest of the queue.
+ */
+const FILE_DELETION_SLOTS = 1;
+
+/** Reads back how often in a row a job was handed back, from its last error. */
+const HANDED_BACK = /^Handed back by a stopping worker, (\d+) in a row$/;
 
 export class OutboxHandlerTimeoutError extends Error {
   readonly retryable = true;
@@ -94,6 +110,8 @@ export async function runOutboxWorker(options: {
   const backgroundTypes = types.filter(
     (type) => outboxJobClass(type) === "background",
   );
+  const deletionTypes = backgroundTypes.filter(isFileDeletion);
+  const otherTypes = backgroundTypes.filter((type) => !isFileDeletion(type));
   const mixed = urgentTypes.length > 0 && backgroundTypes.length > 0;
   // A mixed worker needs one slot per class, even in a one-slot profile.
   const concurrency = Math.max(mixed ? 2 : 1, options.concurrency || 4);
@@ -106,6 +124,22 @@ export async function runOutboxWorker(options: {
       : 0,
   };
   const running = { urgentMail: 0, background: 0 };
+  let runningDeletions = 0;
+  // Deletions go first where they cannot take the last slot, so a full queue
+  // does not hold them up for ever; in a single slot the others go first.
+  const admissions = [
+    { jobClass: "urgentMail", types: urgentTypes, slots: () => Infinity },
+    {
+      jobClass: "background",
+      types: deletionTypes,
+      slots: () => FILE_DELETION_SLOTS - runningDeletions,
+    },
+    { jobClass: "background", types: otherTypes, slots: () => Infinity },
+  ] as const;
+  const admissionOrder =
+    capacities.background > FILE_DELETION_SLOTS
+      ? admissions
+      : ([admissions[0], admissions[2], admissions[1]] as const);
   const claimLimit = Math.min(
     Math.max(1, options.batchSize || concurrency),
     concurrency,
@@ -115,12 +149,12 @@ export async function runOutboxWorker(options: {
     throw new Error("Outbox lease must be longer than the handler deadline");
   }
 
-  const controllers = new Set<AbortController>();
+  const controllers = new Map<AbortController, string>();
   const processJob = async (
     job: Awaited<ReturnType<typeof claimOutboxJobs>>[number],
   ) => {
     const controller = new AbortController();
-    controllers.add(controller);
+    controllers.set(controller, job.type);
     let settled = false;
     const jobTimeoutMs =
       options.handlerTimeoutMsByType?.[job.type] || handlerTimeoutMs;
@@ -250,15 +284,20 @@ export async function runOutboxWorker(options: {
         return;
       }
       if (controller.signal.reason instanceof OutboxShutdownError) {
+        const times = Number(HANDED_BACK.exec(job.lastError ?? "")?.[1]) || 0;
+        const inARow = times + 1;
         const returned = await deferOutboxJob(
           options.prisma,
           job.id,
           owner,
-          new Date(Date.now() + (settled ? 0 : SHUTDOWN_RETRY_DELAY_MS)),
-          controller.signal.reason.message,
+          // Its old turn, so the queue age goes on counting.
+          settled
+            ? job.nextRunAt
+            : new Date(Date.now() + SHUTDOWN_RETRY_DELAY_MS),
+          `Handed back by a stopping worker, ${inARow} in a row`,
         );
-        logger.info(
-          { jobId: job.id, type: job.type, returned },
+        logger[inARow > 1 ? "warn" : "info"](
+          { jobId: job.id, type: job.type, returned, inARow },
           "Outbox job handed back by a stopping worker",
         );
         return;
@@ -294,7 +333,9 @@ export async function runOutboxWorker(options: {
   };
   const start = (job: ClaimedJob) => {
     const jobClass = outboxJobClass(job.type);
+    const deletion = isFileDeletion(job.type) ? 1 : 0;
     running[jobClass] += 1;
+    runningDeletions += deletion;
     // A failed state write (complete/fail) must never end the worker: the
     // job keeps its lease until it expires, and normal reclaim retries it.
     const run: Promise<void> = withSpan(
@@ -316,6 +357,7 @@ export async function runOutboxWorker(options: {
         inFlight.delete(run);
         overdueAt.delete(run);
         running[jobClass] -= 1;
+        runningDeletions -= deletion;
       });
     inFlight.add(run);
     overdueAt.set(
@@ -343,18 +385,18 @@ export async function runOutboxWorker(options: {
 
     const jobs: ClaimedJob[] = [];
     try {
-      for (const [jobClass, classTypes] of [
-        ["urgentMail", urgentTypes],
-        ["background", backgroundTypes],
-      ] as const) {
+      for (const { jobClass, types: classTypes, slots } of admissionOrder) {
         if (options.signal.aborted) break;
-        const available = capacities[jobClass] - running[jobClass];
-        if (available <= 0) continue;
+        const available = Math.min(
+          capacities[jobClass] - running[jobClass],
+          slots(),
+        );
+        if (available <= 0 || classTypes.length === 0) continue;
         const claimed = await claimOutboxJobs(options.prisma, {
           owner,
           limit: Math.min(claimLimit, available),
           leaseMs,
-          types: [...classTypes],
+          types: classTypes,
         });
         // Start immediately: a later class's claim can fail after this lease.
         for (const job of claimed) start(job);
@@ -377,11 +419,18 @@ export async function runOutboxWorker(options: {
     }
   }
 
-  const grace = setTimeout(() => {
-    for (const controller of controllers) {
-      controller.abort(new OutboxShutdownError());
-    }
-  }, options.shutdownGraceMs ?? SHUTDOWN_GRACE_MS);
+  const handBack = (mail: boolean, graceMs: number) =>
+    setTimeout(() => {
+      for (const [controller, type] of controllers) {
+        if (isMailJob(type) === mail) {
+          controller.abort(new OutboxShutdownError());
+        }
+      }
+    }, options.shutdownGraceMs ?? graceMs);
+  const graces = [
+    handBack(false, SHUTDOWN_GRACE_MS),
+    handBack(true, SHUTDOWN_MAIL_GRACE_MS),
+  ];
   await Promise.allSettled([...inFlight]);
-  clearTimeout(grace);
+  graces.forEach(clearTimeout);
 }
