@@ -164,11 +164,22 @@ describe("outbox worker slots", () => {
   });
 
   it.each([
-    ["one background slot", 2, ["other-1", "other-2", "other-3"]],
-    ["three background slots", 4, ["deletion-1", "other-1", "other-2"]],
+    // Each kind gets its turn, so neither waits for the other's queue to end.
+    [
+      "one background slot",
+      2,
+      20,
+      ["other-1", "deletion-1", "other-2", "deletion-2"],
+    ],
+    [
+      "three background slots",
+      4,
+      400,
+      ["deletion-1", "other-1", "other-2", "other-3"],
+    ],
   ])(
     "runs one file deletion at a time in %s",
-    async (_name, concurrency, first) => {
+    async (_name, concurrency, deletionTimeoutMs, first) => {
       const controller = new AbortController();
       const row = (id: string) => ({
         ...job(id),
@@ -189,6 +200,7 @@ describe("outbox worker slots", () => {
         ...baseOptions,
         signal: controller.signal,
         concurrency,
+        handlerTimeoutMsByType: { "upload.delete": deletionTimeoutMs },
         shutdownGraceMs: 1,
         shutdownSettleMs: 1,
         handlers: {
@@ -202,11 +214,10 @@ describe("outbox worker slots", () => {
         },
       });
       try {
-        await vi.waitFor(() => expect(started).toHaveLength(4));
-        expect(started.slice(0, 3)).toEqual(first);
-        expect(started.filter((id) => id.startsWith("deletion"))).toEqual([
-          "deletion-1",
-        ]);
+        await vi.waitFor(() =>
+          expect(started.length).toBeGreaterThanOrEqual(4),
+        );
+        expect(started.slice(0, 4)).toEqual(first);
       } finally {
         controller.abort();
         await worker;

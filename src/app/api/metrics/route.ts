@@ -1,9 +1,6 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
-import {
-  FILE_DELETION_ALERT_ATTEMPTS,
-  FILE_DELETION_JOBS,
-} from "@/lib/outbox/file-deletion";
+import { failingFileDeletionsWhere } from "@/lib/outbox/file-deletion";
 import { hasInternalOperationsAccess } from "@/lib/operations/internal-auth";
 import { evaluateReadiness } from "@/lib/operations/readiness";
 import {
@@ -75,11 +72,7 @@ export async function GET(request: Request) {
         }),
         prisma.outboxJob.count({ where: { status: "DEAD" } }),
         prisma.outboxJob.count({
-          where: {
-            type: { in: [...FILE_DELETION_JOBS] },
-            status: { in: ["PENDING", "RUNNING"] },
-            attempts: { gte: FILE_DELETION_ALERT_ATTEMPTS },
-          },
+          where: failingFileDeletionsWhere(new Date()),
         }),
         prisma.agentAction.count({
           where: {

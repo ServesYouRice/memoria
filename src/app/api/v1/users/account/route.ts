@@ -101,6 +101,11 @@ export async function DELETE(request: NextRequest) {
 
     // Use transaction for atomic deletion
     await prisma.$transaction(async (tx) => {
+      // The canvases first, as a job that installs a preview locks them: no
+      // preview lands after its canvas is read, and neither waits for the other.
+      await tx.$queryRaw`
+        SELECT "id" FROM "Canvas" WHERE "userId" = ${userId} ORDER BY "id" FOR UPDATE
+      `;
       // Cancelled first: the row locks wait for a completion in progress, and
       // no attempt can install an archive after them.
       const accountExports = await tx.accountExport.updateManyAndReturn({

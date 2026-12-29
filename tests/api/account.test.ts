@@ -93,6 +93,7 @@ describe("Account routes /api/v1/users/account (IMP-057)", () => {
     prismaMocks.txAccountExportCancel.mockResolvedValue([]);
     prismaMocks.$transaction.mockImplementation(async (callback: any) => {
       const tx = {
+        $queryRaw: async () => [],
         accountExport: {
           updateManyAndReturn: prismaMocks.txAccountExportCancel,
         },

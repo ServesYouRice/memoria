@@ -125,8 +125,9 @@ export async function runOutboxWorker(options: {
   };
   const running = { urgentMail: 0, background: 0 };
   let runningDeletions = 0;
+  let lastWasDeletion = true;
   // Deletions go first where they cannot take the last slot, so a full queue
-  // does not hold them up for ever; in a single slot the others go first.
+  // does not hold them up for ever; a single slot takes turns.
   const admissions = [
     { jobClass: "urgentMail", types: urgentTypes, slots: () => Infinity },
     {
@@ -136,8 +137,8 @@ export async function runOutboxWorker(options: {
     },
     { jobClass: "background", types: otherTypes, slots: () => Infinity },
   ] as const;
-  const admissionOrder =
-    capacities.background > FILE_DELETION_SLOTS
+  const admissionOrder = () =>
+    capacities.background > FILE_DELETION_SLOTS || !lastWasDeletion
       ? admissions
       : ([admissions[0], admissions[2], admissions[1]] as const);
   const claimLimit = Math.min(
@@ -336,6 +337,7 @@ export async function runOutboxWorker(options: {
     const deletion = isFileDeletion(job.type) ? 1 : 0;
     running[jobClass] += 1;
     runningDeletions += deletion;
+    if (jobClass === "background") lastWasDeletion = deletion === 1;
     // A failed state write (complete/fail) must never end the worker: the
     // job keeps its lease until it expires, and normal reclaim retries it.
     const run: Promise<void> = withSpan(
@@ -385,7 +387,7 @@ export async function runOutboxWorker(options: {
 
     const jobs: ClaimedJob[] = [];
     try {
-      for (const { jobClass, types: classTypes, slots } of admissionOrder) {
+      for (const { jobClass, types: classTypes, slots } of admissionOrder()) {
         if (options.signal.aborted) break;
         const available = Math.min(
           capacities[jobClass] - running[jobClass],

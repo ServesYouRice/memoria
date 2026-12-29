@@ -14,6 +14,7 @@ import { prisma } from "@/lib/db";
 import {
   FILE_DELETION_ATTEMPTS,
   OPERATOR_CANCELLED,
+  failingFileDeletionsWhere,
   resumeFileDeletions,
 } from "@/lib/outbox/file-deletion";
 import { createThumbnailDeleteHandler } from "@/lib/thumbnails/outbox-handler";
@@ -202,6 +203,29 @@ describe("deletions an earlier version queued", () => {
       await exit;
     }
   }, 60_000);
+});
+
+it("reports deletions that fail while many others wait, not a long queue", async () => {
+  const failing = () =>
+    prisma.outboxJob.count({ where: failingFileDeletionsWhere(new Date()) });
+  const before = await failing();
+  const nextRunAt = new Date(Date.now() - 3 * 60_000);
+  // Healthy: waiting, on the first try, or failed and not overdue.
+  const jobs = [
+    await queued({ nextRunAt }),
+    await queued({ nextRunAt, status: "RUNNING", attempts: 1 }),
+    await queued({ attempts: 1 }),
+  ];
+  expect(await failing()).toBe(before);
+  jobs.push(
+    await queued({ nextRunAt, attempts: 1 }),
+    await queued({ nextRunAt, status: "RUNNING", attempts: 2 }),
+    await queued({ attempts: 8, nextRunAt: new Date(Date.now() + 60_000) }),
+  );
+  expect(await failing()).toBe(before + 3);
+  await prisma.outboxJob.deleteMany({
+    where: { id: { in: jobs.map(({ id }) => id) } },
+  });
 });
 
 describe("a late deletion of a file that is in use again", () => {

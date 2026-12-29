@@ -22,6 +22,33 @@ export const FILE_DELETION_ATTEMPTS = 60;
 /** From this many failures (about two minutes) a deletion raises an alert. */
 export const FILE_DELETION_ALERT_ATTEMPTS = 8;
 
+/** How long a deletion that failed may be overdue before it raises one too. */
+const FILE_DELETION_OVERDUE_MS = 2 * 60_000;
+
+/**
+ * Deletions that keep failing. When many wait for their one slot, each fails
+ * too seldom to reach the number of attempts soon, so one that has failed and
+ * is overdue counts as well. A running job's attempt is not a failure yet.
+ */
+export function failingFileDeletionsWhere(
+  now: Date,
+): Prisma.OutboxJobWhereInput {
+  const overdue = {
+    nextRunAt: { lt: new Date(now.getTime() - FILE_DELETION_OVERDUE_MS) },
+  };
+  return {
+    type: { in: [...FILE_DELETION_JOBS] },
+    OR: [
+      {
+        status: { in: ["PENDING", "RUNNING"] },
+        attempts: { gte: FILE_DELETION_ALERT_ATTEMPTS },
+      },
+      { status: "PENDING", attempts: { gte: 1 }, ...overdue },
+      { status: "RUNNING", attempts: { gte: 2 }, ...overdue },
+    ],
+  };
+}
+
 export function isFileDeletion(type: string): boolean {
   return (FILE_DELETION_JOBS as readonly string[]).includes(type);
 }

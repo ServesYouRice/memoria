@@ -6,9 +6,11 @@ const mocks = vi.hoisted(() => {
     agentAction: { create: vi.fn(), update: vi.fn() },
     changeSet: { create: vi.fn(), update: vi.fn(), updateMany: vi.fn() },
     changeRecord: { create: vi.fn(), updateMany: vi.fn(), findMany: vi.fn() },
-    canvas: { findUnique: vi.fn(), delete: vi.fn() },
+    canvas: { findUnique: vi.fn(), delete: vi.fn(async () => ({})) },
+    canvasThumbnailCandidate: { findMany: vi.fn(async () => []) },
     canvasItem: { count: vi.fn(), findMany: vi.fn() },
     uploadAsset: { count: vi.fn() },
+    $queryRaw: vi.fn(async () => []),
     // The other rows a board delete would cascade (TASK-131).
     canvasVersion: { count: vi.fn(async () => 0) },
     canvasEmbed: { count: vi.fn(async () => 0) },
