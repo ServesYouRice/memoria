@@ -1,7 +1,7 @@
 #!/bin/bash
 # Runs every check for this repo. On success it records the exact code that
 # passed, which unlocks `git push` and pull requests (see require-checks.sh).
-# Shared template from ServesYouRice/handbook (templates/claude-cloud).
+# Shared file.
 # Only the run_checks function is repo-specific.
 set -uo pipefail
 cd "$(git -C "$(dirname "$0")" rev-parse --show-toplevel)"
@@ -14,6 +14,7 @@ run_checks() {
   #   cluster's ACL (the gate's redis stage starts a Docker container).
   # Left out (CLAUDE.md says why): integration (Prisma refuses `migrate reset`
   # from an agent without the user's consent), container and e2e (Docker).
+  python3 -B .claude/hooks/test_require_checks.py || return 1
   source .claude/hooks/services.sh
   export GATE_STRICT_RUNTIME=1
   pnpm gate fast build audit || return 1
