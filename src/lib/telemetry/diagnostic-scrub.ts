@@ -29,8 +29,13 @@ export function scrubDiagnosticUrl(value: string): string {
   return path.replace(TOKEN_PATH, "/$1/[token]");
 }
 
-/** Absolute and root-relative addresses inside a longer text. */
-const ADDRESS = /(?:[a-z][a-z0-9+.-]*:\/\/|\/)[^\s"'`<>(){}|;,\\]+/gi;
+/**
+ * Absolute and root-relative addresses inside a longer text. A scheme starts
+ * where no letter of one stands before it: without that, a long run of letters
+ * is read again from each of them.
+ */
+const ADDRESS =
+  /(?:(?<![a-z0-9+.-])[a-z][a-z0-9+.-]{0,31}:\/\/|\/)[^\s"'`<>(){}|;,\\]+/gi;
 /** A query string without an address in front of it. */
 const LOOSE_QUERY = /\?[\w.%~-]+=[^\s"'<>]*/g;
 /**
@@ -48,16 +53,30 @@ export function scrubDiagnosticText(value: string): string {
     .replace(LOOSE_QUERY, "");
 }
 
-/** Quoted text with a space in it is content, not an identifier. */
-const QUOTED_TEXT = /"[^"]*\s[^"]*"/g;
+/**
+ * Each quoted string in turn, so that the gap between two is never taken for
+ * one. A backslash inside keeps its character, as in JSON. An apostrophe in a
+ * word (`can't`) opens no string.
+ */
+const QUOTED = /"(?:[^"\\]|\\[\s\S])*"|(?<!\w)'(?:[^'\\]|\\[\s\S])*'(?!\w)/g;
+/** A quoted string left open, as in a message that was cut short. */
+const OPEN_QUOTE = /"[^"]*\s[^"]*$/;
 
 /**
  * An error message. Parsers quote what they failed on (`"my note" is not
- * valid JSON`), so quoted text goes too; a single quoted word stays, because
- * it is nearly always a name from the code.
+ * valid JSON`), so quoted text with a space in it goes too; a single quoted
+ * word stays, because it is nearly always a name from the code.
  */
 export function scrubDiagnosticMessage(value: string): string {
-  return scrubDiagnosticText(value.replace(QUOTED_TEXT, '"[text]"'));
+  const quoted = value.replace(QUOTED, (text) =>
+    /\s/.test(text) ? `${text[0]}[text]${text[0]}` : text,
+  );
+  // What is still open after the closed strings are out of the way.
+  const open = quoted.replace(QUOTED, (text) => "_".repeat(text.length));
+  const start = open.search(OPEN_QUOTE);
+  return scrubDiagnosticText(
+    start === -1 ? quoted : `${quoted.slice(0, start)}"[text]`,
+  );
 }
 
 /** Never recorded, whatever they hold. */

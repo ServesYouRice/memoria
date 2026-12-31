@@ -66,11 +66,13 @@ shared page, a file preview and a note edit, and reads every byte sent.
 
 | Setting | Sent | Never sent |
 | --- | --- | --- |
-| Errors (`SENTRY_BROWSER_DSN`) | error type, message and stack, page path, clicked element (tag, id, class), request paths, release, browser name, time zone; for one page load in ten a trace with the same paths | reset, share and embed tokens, search words, file signatures and names, note text and titles, passwords, console lines, IP address |
+| Errors (`SENTRY_BROWSER_DSN`) | error type, message and stack, page path, clicked element (tag, id, class), request paths, release, browser name, time zone; for one page load in ten a trace with the same paths | reset, share and embed tokens, search words, file signatures and names, note text and titles (see the limit below), passwords, console lines, IP address |
 | Also replay (`SENTRY_BROWSER_REPLAY=true`) | page structure, clicks, scrolling; text and inputs as `*` of the same length; no pictures, video or embeds | the same |
 
-One limit: an error message keeps single quoted words, because they are nearly
-always names from the code. The test's page is a simulated one (happy-dom), so
+One limit: an error message loses quoted text with a space in it, but keeps
+single quoted words, because they are nearly always names from the code. A
+one-word title, or text a message repeats without quotes, would be sent. The
+test's page is a simulated one (happy-dom), so
 web vitals and long-task reports are not exercised by it; they pass the same
 transport.
 

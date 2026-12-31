@@ -125,7 +125,9 @@ export async function cacheDrill(): Promise<Finding[]> {
   try {
     await sleep(10_000);
     phase = "emptied";
-    await redis("flushall");
+    const { answer } = await redis("flushall");
+    if (!answer.includes("OK"))
+      throw new Error(`The cache was not emptied: ${answer}`);
     await readyAgain("Emptied");
     await sleep(10_000);
 

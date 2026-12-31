@@ -42,7 +42,7 @@ export function scrubEnvelope(envelope: Envelope): Envelope {
     }
     return [[itemHeaders, scrubDiagnosticValue(payload)]];
   });
-  return [headers, scrubbed] as unknown as Envelope;
+  return [scrubDiagnosticValue(headers), scrubbed] as unknown as Envelope;
 }
 
 /** The SDK's transport, sending scrubbed envelopes only. */

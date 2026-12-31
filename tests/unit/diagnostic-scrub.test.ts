@@ -45,6 +45,38 @@ describe("diagnostic text (IMP-179)", () => {
     );
   });
 
+  it("takes each quoted text of a message by itself", () => {
+    expect(
+      scrubDiagnosticMessage(
+        'Invalid create: { id: "abc", title: "My secret note", type: "image" }',
+      ),
+    ).toBe('Invalid create: { id: "abc", title: "[text]", type: "image" }');
+    expect(
+      scrubDiagnosticMessage(`Cannot rename "Plan" to 'My secret title'`),
+    ).toBe(`Cannot rename "Plan" to '[text]'`);
+    expect(scrubDiagnosticMessage('title: "a \\"b\\" c", id: "x"')).toBe(
+      'title: "[text]", id: "x"',
+    );
+    expect(scrubDiagnosticMessage(`It can't open, it won't close`)).toBe(
+      `It can't open, it won't close`,
+    );
+    // Cut short in the middle of the text.
+    expect(scrubDiagnosticMessage('id: "abc", title: "My secret no')).toBe(
+      'id: "abc", title: "[text]',
+    );
+  });
+
+  it("reads long input in a moment", () => {
+    const started = performance.now();
+    for (const text of ["a".repeat(200_000), "a.".repeat(100_000)])
+      expect(scrubDiagnosticMessage(text)).toBe(text);
+    scrubDiagnosticMessage(`"${"\\".repeat(200_001)}`);
+    scrubDiagnosticMessage("'".repeat(200_000));
+    scrubDiagnosticMessage('" '.repeat(100_000));
+    scrubDiagnosticMessage('[title="'.repeat(20_000));
+    expect(performance.now() - started).toBeLessThan(2_000);
+  });
+
   it("drops query attributes and cookies wherever they are", () => {
     expect(
       scrubDiagnosticValue({
