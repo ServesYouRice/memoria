@@ -309,3 +309,30 @@ describe("Rate Limit Middleware", () => {
     expect(result.limit).toBe(100);
   });
 });
+
+describe("a shared store that cannot be asked", () => {
+  const failing = {
+    increment: async () => {
+      throw new Error("Connection is closed.");
+    },
+    get: async () => null,
+    set: async () => undefined,
+    delete: async () => undefined,
+  };
+
+  it("refuses in production, for seconds and not for the whole window", async () => {
+    vi.stubEnv("NODE_ENV", "production");
+    try {
+      const { SlidingWindowRateLimiter } = await import("@/lib/rate-limit");
+      const result = await new SlidingWindowRateLimiter(failing, {
+        maxRequests: 100,
+        windowSeconds: 900,
+      }).check("someone");
+      expect(result.allowed).toBe(false);
+      expect(result.resetIn).toBe(5);
+      expect(result.resetAt).toBeLessThanOrEqual(Date.now() / 1000 + 5);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+});
