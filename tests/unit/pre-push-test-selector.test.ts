@@ -4,6 +4,7 @@ import {
   ACTION_FULL_SUITE,
   ACTION_NONE,
   ACTION_RELATED,
+  canvasSpeedReminder,
   classifyFilePath,
   defaultVitestRunner,
   determineTestAction,
@@ -332,6 +333,29 @@ describe("Pre-push Test Selector (IMP-050)", () => {
       // fails with EINVAL on Windows since the CVE-2024-27980 fix, which made
       // every pre-push run report a test failure without running any test.
       expect(defaultVitestRunner(["--version"])).toBe(0);
+    });
+  });
+
+  describe("canvasSpeedReminder", () => {
+    it("names the speed check for pushes that change the canvas", () => {
+      for (const file of [
+        "src/features/canvas/components/CanvasItemLayer.tsx",
+        "src\\features\\canvas\\viewport-budget.ts",
+        "tests/perf/budgets.ts",
+      ])
+        expect(canvasSpeedReminder(["README.md", file])).toContain(
+          "pnpm gate perf",
+        );
+    });
+
+    it("stays quiet for everything else", () => {
+      expect(
+        canvasSpeedReminder([
+          "src/app/api/v1/canvases/route.ts",
+          "src/features/canvas/lib/geometry.test.ts",
+          "docs/operations/resource-budgets.md",
+        ]),
+      ).toBeNull();
     });
   });
 });

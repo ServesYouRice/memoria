@@ -124,6 +124,28 @@ export function determineTestAction(changedFiles) {
   return { action: ACTION_RELATED, files: codeFiles };
 }
 
+// What `pnpm gate perf` measures: the canvas itself and the check's own files.
+const CANVAS_SPEED_PATTERNS = [
+  /^src\/features\/canvas\/(?!.*\.test\.)/,
+  /^tests\/perf\//,
+  /^playwright\.perf\.config\.ts$/,
+];
+
+/**
+ * The speed check needs a browser, Docker and a quiet machine, so nothing runs
+ * it by itself. This names the pushes that call for it.
+ */
+export function canvasSpeedReminder(changedFiles) {
+  const touched = changedFiles.some((file) =>
+    CANVAS_SPEED_PATTERNS.some((pattern) =>
+      pattern.test(file.replace(/\\/g, "/")),
+    ),
+  );
+  return touched
+    ? "⏱️  This push can change canvas speed, which no automatic check measures: run `pnpm gate perf` on a quiet machine before the merge."
+    : null;
+}
+
 /**
  * Parses pre-push stdin lines.
  * Format per line: <local ref> <local sha1> <remote ref> <remote sha1>
@@ -327,6 +349,8 @@ async function main() {
   allFiles = [...new Set(allFiles)];
   const testAction = determineTestAction(allFiles);
   const exitCode = executeTestAction(testAction);
+  const reminder = canvasSpeedReminder(allFiles);
+  if (reminder) console.log(reminder);
   process.exit(exitCode);
 }
 

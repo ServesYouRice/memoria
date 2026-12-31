@@ -119,6 +119,9 @@ export const STAGES = {
       pnpm('test:e2e'), // evidence: playwright-report/, test-results/
     ],
   },
+  // Nothing runs this stage by itself, because it measures the machine as much
+  // as the code. When to run it, and why: docs/operations/resource-budgets.md,
+  // "When it runs".
   perf: {
     summary:
       'canvas speed with 2,000 items on the production image: open time and frame times (chromium); needs docker',
