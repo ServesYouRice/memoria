@@ -240,6 +240,10 @@ as much as the code. Run it before merging a change to the canvas; the pre-push
 hook names such pushes
 ([why, and when](./docs/operations/resource-budgets.md#when-it-runs)).
 
+`pnpm drill` breaks the production image on purpose: a migration that fails
+halfway, a very large export, a lost cache
+([when, and the last results](./docs/operations/failure-drills.md)).
+
 Set `GATE_STRICT_RUNTIME=1` to fail (instead of warn) when the local Node or
 pnpm differs from the pinned versions. Run `pnpm doctor` for environment checks.
 
