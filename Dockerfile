@@ -35,9 +35,22 @@ ENV NODE_ENV=production \
     S3_ACCESS_KEY_ID=build \
     S3_SECRET_ACCESS_KEY=build-secret
 
-# RUN-ME-2 (IMP-144): webpack's build cache (~1 GB) is not needed at runtime.
+# What only the build needs stays out of the image (IMP-144, IMP-156):
+# - webpack's build cache (~1 GB) and the build trace;
+# - the packages' source maps and TypeScript files (~430 MB): no process starts
+#   with --enable-source-maps, and Node runs no TypeScript in node_modules;
+# - Prisma's query compilers for other databases (~50 MB);
+# - Next's compiler (SWC, ~100 MB), which `next build` alone loads;
+# - the icon package (one module per icon): the build has already copied the
+#   icons in use into .next.
 RUN pnpm db:generate && pnpm build && pnpm prune --prod --ignore-scripts \
-  && rm -rf .next/cache
+  && rm -rf .next/cache .next/trace .next/trace-build \
+  && find node_modules -type f \( -name '*.map' -o -name '*.ts' -o -name '*.tsx' \
+    -o -name '*.mts' -o -name '*.cts' \) -delete \
+  && find node_modules/.pnpm/@prisma+client@*/ -type f \
+    -name 'query_compiler_*' ! -name '*.postgresql.*' -delete \
+  && rm -rf node_modules/@mui/icons-material \
+    node_modules/.pnpm/@mui+icons-material@* node_modules/.pnpm/@next+swc-*
 
 FROM node:26.15.1-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33 AS runtime
 

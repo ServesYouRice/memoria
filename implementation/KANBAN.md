@@ -28,7 +28,15 @@ On 2026-12-28 an agent session ran the browser suite on Chromium only (29
 tests) and the strict smoke test, on Node 26.15.1. The production build ran as
 processes behind the real Caddyfile with two sync servers, not in the
 production image. Left for the dev machine: `pnpm gate e2e` on Firefox and
-WebKit, and one image build to read its size (IMP-156).
+WebKit.
+
+On 2026-12-31 an agent session built the production image and measured it:
+958 MB unpacked after a reduction (before: 1,683 MB), `node_modules` 691 MB of
+it ([numbers](../docs/operations/resource-budgets.md#production-image-imp-156)).
+On that image, without a browser, it ran the drills of
+[failure-drills.md](../docs/operations/failure-drills.md): a migration that
+fails halfway, a very large export while password mails wait, and a lost cache
+while people edit.
 
 ## DOING
 
@@ -37,8 +45,8 @@ WebKit, and one image build to read its size (IMP-156).
 
 ## READY
 
-IMP-154, IMP-156 and IMP-158 (WAITING) come from the handbook's 2026-11-21 re-check (`board.md`
-CHK-ME-1 to CHK-ME-3).
+IMP-154 and IMP-158 (WAITING) come from the handbook's 2026-11-21 re-check (`board.md`
+CHK-ME-1 and CHK-ME-3).
 
 | Card | Outcome | Depends |
 | ---- | ------- | ------- |
@@ -51,8 +59,7 @@ CHK-ME-1 to CHK-ME-3).
 | [IMP-110](tasks/IMP-110.md) | Optional full copy of saved pages (built; needs a real-browser run) | DEC-020 |
 | [IMP-140](tasks/IMP-140.md) | Press and hold opens an item's menu on touch screens (built; needs a real iPhone check) | DEC-021 |
 | [IMP-115](tasks/IMP-115.md) | A hosted paid plan people can sign up and pay for | DEC-019 |
-| [IMP-154](tasks/IMP-154.md) | Run the stages the 2026-11-14 batch skipped (build, integration, redis and Chromium pass; Firefox, WebKit and one image build left) | DEC-023 |
-| [IMP-156](tasks/IMP-156.md) | Measure the production image; under 1 GB | DEC-023 |
+| [IMP-154](tasks/IMP-154.md) | Run the stages the 2026-11-14 batch skipped (build, integration, redis and Chromium pass; Firefox and WebKit left) | DEC-023 |
 | [IMP-158](tasks/IMP-158.md) | Measure the outbox worker's memory with real PDFs on the shared server | IMP-056 |
 
 ## USER DECISIONS

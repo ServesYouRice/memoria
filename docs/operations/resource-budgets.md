@@ -105,6 +105,29 @@ The stage has not been timed on a hosted runner. If it is ever to run there,
 compare it with the previous commit on the same runner instead of with these
 budgets.
 
+## Production image (IMP-156)
+
+Budget: 1 GB unpacked, checked by `pnpm gate container`. Measured on
+2026-12-31 with `docker history` (Docker 29, Linux x86-64):
+
+| | Before | After |
+| --- | ---: | ---: |
+| All layers, unpacked | 1,683 MB | 958 MB |
+| `node_modules` | 1,410 MB | 691 MB |
+| Node and Alpine (the base image) | 189 MB | 189 MB |
+| `.next` | 50 MB | 43 MB |
+| pnpm | 28 MB | 28 MB |
+| `dist` | 4 MB | 4 MB |
+| Compressed, what a server downloads | 366 MB | 231 MB |
+
+The build now leaves out the packages' source maps and TypeScript files,
+Prisma's compilers for other databases, Next's compiler and the icon package.
+On Docker 29 `docker images` adds the compressed copy to the unpacked one and
+shows 1.19 GB (before: 2.05 GB), which fits an earlier reading of 2.0 GB.
+The build ran without the image's `apk upgrade` step, because the package
+server was out of reach; that step adds only the Alpine packages that changed
+since the base image.
+
 ## Small set-up memory (IMP-100)
 
 Measured on 2026-11-12 with `docker stats`, Docker 29 on Linux x86-64, the
