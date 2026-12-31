@@ -8,6 +8,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const sentry = vi.hoisted(() => ({
   init: vi.fn(),
+  makeFetchTransport: vi.fn(),
   replayIntegration: vi.fn((options: unknown) => ({ name: "Replay", options })),
 }));
 vi.mock("@sentry/nextjs", () => sentry);

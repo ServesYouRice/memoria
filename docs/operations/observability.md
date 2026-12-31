@@ -51,6 +51,29 @@ origin from the same variable at request time. `SENTRY_DSN` alone never turns
 browser reporting on; set both, to the same DSN if one project is enough.
 There is no `NEXT_PUBLIC_SENTRY_DSN` build argument any more.
 
+**What a Sentry report may hold.** The browser, server and edge
+configurations share `src/lib/telemetry/diagnostic-scrub.ts`. The SDK collects
+no cookies, bodies, query strings, user addresses or local variables, and every
+string in a report loses address queries, fragments, link tokens and element
+labels. In the browser this runs around the transport, so it also holds for
+traces and session replay, which `beforeSend` never sees. Replay is therefore
+sent uncompressed.
+
+Checked on 2026-12-31 with SDK 11.29.0 by
+`tests/unit/browser-sentry-sent.test.ts`, part of `pnpm gate fast`: it runs the
+SDK's browser build against a local collector through a password reset, a
+shared page, a file preview and a note edit, and reads every byte sent.
+
+| Setting | Sent | Never sent |
+| --- | --- | --- |
+| Errors (`SENTRY_BROWSER_DSN`) | error type, message and stack, page path, clicked element (tag, id, class), request paths, release, browser name, time zone; for one page load in ten a trace with the same paths | reset, share and embed tokens, search words, file signatures and names, note text and titles, passwords, console lines, IP address |
+| Also replay (`SENTRY_BROWSER_REPLAY=true`) | page structure, clicks, scrolling; text and inputs as `*` of the same length; no pictures, video or embeds | the same |
+
+One limit: an error message keeps single quoted words, because they are nearly
+always names from the code. The test's page is a simulated one (happy-dom), so
+web vitals and long-task reports are not exercised by it; they pass the same
+transport.
+
 **OpenTelemetry.** With `OTEL_EXPORTER_OTLP_ENDPOINT` set (for example
 `http://otel-collector:4318`), each process exports traces and metrics to
 `<endpoint>/v1/traces` and `<endpoint>/v1/metrics`:

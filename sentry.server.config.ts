@@ -7,6 +7,12 @@
  */
 
 import * as Sentry from "@sentry/nextjs";
+import {
+  DIAGNOSTIC_DATA_COLLECTION,
+  scrubDiagnosticBreadcrumb,
+  scrubDiagnosticEvent,
+  scrubDiagnosticValue,
+} from "@/lib/telemetry/diagnostic-scrub";
 
 const dsn = process.env.SENTRY_DSN;
 
@@ -26,7 +32,14 @@ Sentry.init({
   // (src/lib/telemetry/otel.ts) owns tracing; Sentry still reports errors.
   enableOpenTelemetrySetup: !process.env.OTEL_EXPORTER_OTLP_ENDPOINT,
 
-  // No beforeSend filter: connection errors such as ECONNREFUSED are how a
+  // The same limits as in the browser (IMP-179): no bodies, cookies or query
+  // strings, and no link tokens in addresses.
+  dataCollection: DIAGNOSTIC_DATA_COLLECTION,
+  beforeSend: (event) => scrubDiagnosticEvent(event),
+  beforeSendSpan: (span) => scrubDiagnosticValue(span),
+  beforeBreadcrumb: (crumb) => scrubDiagnosticBreadcrumb(crumb),
+
+  // beforeSend drops no event: connection errors such as ECONNREFUSED are how a
   // dependency outage (Redis, SMTP, an AI provider) shows up, so they are
   // reported like any other error.
 });
