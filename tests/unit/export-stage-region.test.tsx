@@ -12,7 +12,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 const pdf = vi.hoisted(() => ({
   addImage: vi.fn(),
-  save: vi.fn(),
+  output: vi.fn(() => new Blob(["%PDF"])),
 }));
 vi.mock("jspdf", () => ({
   jsPDF: class {
@@ -21,7 +21,7 @@ vi.mock("jspdf", () => ({
       return { width: 200, height: 100 };
     }
     addImage = pdf.addImage;
-    save = pdf.save;
+    output = pdf.output;
   },
 }));
 vi.mock("react-konva", () => ({
@@ -43,7 +43,6 @@ afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
   pdf.addImage.mockReset();
-  pdf.save.mockReset();
 });
 
 function item(id: string, x: number, y: number, width = 100, height = 50) {
@@ -177,7 +176,10 @@ describe("whole-board capture", () => {
 
 describe("exportToPDF", () => {
   it("embeds the given capture", async () => {
-    await exportUtils.exportToPDF("board", "data:image/png;base64,BBBB");
+    const file = await exportUtils.exportToPDF(
+      "board",
+      "data:image/png;base64,BBBB",
+    );
     expect(pdf.addImage).toHaveBeenCalledWith(
       "data:image/png;base64,BBBB",
       "PNG",
@@ -186,7 +188,7 @@ describe("exportToPDF", () => {
       297,
       148.5,
     );
-    expect(pdf.save).toHaveBeenCalledWith("board.pdf");
+    expect(file.name).toBe("board.pdf");
   });
 });
 

@@ -12,6 +12,11 @@ import {
   Typography,
 } from "@mui/material";
 import { DownloadOutlined as DownloadIcon } from "@mui/icons-material";
+import {
+  SHARE_SHEET_MAX_BYTES,
+  saveFromServer,
+  savesThroughShareSheet,
+} from "@/lib/save-file";
 
 const ENDPOINT = "/api/v1/users/account/exports";
 const POLL_MS = 2_000;
@@ -35,6 +40,16 @@ const hasExpired = (entry: AccountExport) =>
   new Date(entry.expiresAt).getTime() <= Date.now();
 const downloadUrl = (id: string) => `${ENDPOINT}/${id}/download`;
 
+/** As the download route names the file. */
+const fileName = (entry: AccountExport) =>
+  `memoria-account-${new Date(entry.createdAt).toISOString().slice(0, 10)}.jsonl.gz`;
+
+/** An iPhone or iPad saves the file through the share sheet, unless it is too large to hold in memory. */
+const sharesFile = (entry: AccountExport) =>
+  savesThroughShareSheet() &&
+  entry.byteSize !== null &&
+  Number(entry.byteSize) <= SHARE_SHEET_MAX_BYTES;
+
 function formatDateTime(value: string) {
   return new Date(value).toLocaleString(undefined, {
     dateStyle: "medium",
@@ -56,6 +71,18 @@ function statusLine(entry: AccountExport) {
   if (!entry.downloadReady) return "Expired, the file is removed";
   const size = entry.byteSize ? `${formatSize(Number(entry.byteSize))}, ` : "";
   return `Ready: ${size}available until ${formatDateTime(entry.expiresAt)}`;
+}
+
+/** Loads the file and opens the sheet, or leaves a message with a Save button. */
+async function saveThroughSheet(entry: AccountExport) {
+  const loading = toast.loading("Loading your file…");
+  try {
+    await saveFromServer(downloadUrl(entry.id), fileName(entry));
+  } catch {
+    toast.error("Could not load your file. Try again from the list below.");
+  } finally {
+    toast.dismiss(loading);
+  }
 }
 
 /**
@@ -84,7 +111,9 @@ export function AccountExportSettings() {
       );
       if (!awaited || isActive(awaited)) return;
       awaitedRef.current = null;
-      if (awaited.downloadReady) {
+      if (awaited.downloadReady && sharesFile(awaited)) {
+        await saveThroughSheet(awaited);
+      } else if (awaited.downloadReady) {
         const anchor = document.createElement("a");
         anchor.href = downloadUrl(awaited.id);
         anchor.download = "";
@@ -158,12 +187,17 @@ export function AccountExportSettings() {
     }
   };
 
-  // The page may have been open since before the file expired.
-  const checkExpiry = (event: React.MouseEvent, entry: AccountExport) => {
-    if (!hasExpired(entry)) return;
+  const download = (event: React.MouseEvent, entry: AccountExport) => {
+    // The page may have been open since before the file expired.
+    if (hasExpired(entry)) {
+      event.preventDefault();
+      toast.info("This file has expired. Ask for a new one.");
+      void load();
+      return;
+    }
+    if (!sharesFile(entry)) return;
     event.preventDefault();
-    toast.info("This file has expired. Ask for a new one.");
-    void load();
+    void saveThroughSheet(entry);
   };
 
   const recent = (exports ?? [])
@@ -231,7 +265,7 @@ export function AccountExportSettings() {
                     startIcon={<DownloadIcon />}
                     aria-label={`Download the export of ${formatDateTime(entry.createdAt)}`}
                     onClick={(event: React.MouseEvent) =>
-                      checkExpiry(event, entry)
+                      download(event, entry)
                     }
                   >
                     Download

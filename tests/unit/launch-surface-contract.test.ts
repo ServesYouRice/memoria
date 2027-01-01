@@ -60,23 +60,40 @@ describe("canvas route composition", () => {
     // A page that renders the shell itself takes the top bar away while the
     // next one loads (IMP-159).
     const group = resolve(process.cwd(), "src/app/(signed-in)");
-    expect(source("src/app/(signed-in)/layout.tsx")).toContain("<AppShell>");
+    expect(source("src/app/(signed-in)/layout.tsx")).toContain("<SiteFrame>");
+    expect(source("src/components/layout/SiteFrame.tsx")).toContain(
+      "<AppShell>",
+    );
     const routes = readdirSync(group, { withFileTypes: true })
       .filter((entry) => entry.isDirectory())
       .map((entry) => entry.name);
     expect(routes).toEqual(
-      expect.arrayContaining(["dashboard", "search", "settings", "trash"]),
+      expect.arrayContaining([
+        "(info)",
+        "dashboard",
+        "search",
+        "settings",
+        "trash",
+      ]),
     );
     for (const route of routes) {
       expect(
         source(`src/app/(signed-in)/${route}/loading.tsx`),
         route,
       ).toContain("<RouteLoadingSkeleton>");
-      const page = route === "settings" ? "settings/[[...section]]" : route;
-      expect(
-        source(`src/app/(signed-in)/${page}/page.tsx`),
-        route,
-      ).not.toContain("AppShell");
+      // The pages that visitors may read as well share one placeholder.
+      const pages =
+        route === "(info)"
+          ? ["help", "status", "privacy", "terms"].map(
+              (page) => `(info)/${page}`,
+            )
+          : [route === "settings" ? "settings/[[...section]]" : route];
+      for (const page of pages) {
+        expect(
+          source(`src/app/(signed-in)/${page}/page.tsx`),
+          page,
+        ).not.toMatch(/AppShell|SiteFrame/);
+      }
     }
   });
 
@@ -213,7 +230,7 @@ describe("public launch copy", () => {
     expect(agents.split("\n").slice(0, 4).join(" ")).toContain(
       "**Agents suggest, you approve.**",
     );
-    expect(source("src/app/help/page.tsx")).toContain(
+    expect(source("src/app/(signed-in)/(info)/help/page.tsx")).toContain(
       'title="If Memoria ever stops"',
     );
     expect(source("README.md")).toContain("One app, one version to upgrade");

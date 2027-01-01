@@ -30,6 +30,8 @@ vi.mock("sonner", () => ({
     error: mocks.toastError,
     success: mocks.toastSuccess,
     info: mocks.toastInfo,
+    loading: () => "loading",
+    dismiss: () => {},
   },
 }));
 vi.mock("@/lib/theme-context", () => ({
@@ -269,6 +271,57 @@ describe("recent account exports", () => {
       expect(mocks.toastSuccess).toHaveBeenCalledTimes(1);
     } finally {
       clicked.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
+  it("hands the finished export to the share sheet on an iPhone", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const clicked = vi
+      .spyOn(HTMLAnchorElement.prototype, "click")
+      .mockImplementation(() => {});
+    const share = vi.fn(async () => {});
+    vi.stubGlobal("navigator", {
+      userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X)",
+      maxTouchPoints: 5,
+      share,
+      canShare: () => true,
+    });
+    try {
+      let asked = false;
+      routeFetch(
+        async () => respond(true, {}),
+        () =>
+          asked
+            ? [
+                entry({
+                  status: "COMPLETED",
+                  downloadReady: true,
+                  byteSize: "2048",
+                }),
+              ]
+            : [],
+      );
+      const listed = fetchMock.getMockImplementation()!;
+      fetchMock.mockImplementation(async (...args: unknown[]) =>
+        String(args[0]).endsWith("/download")
+          ? new Response("gz", { status: 200 })
+          : listed(...args),
+      );
+      await startExport();
+      asked = true;
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(2_100);
+      });
+      await vi.waitFor(() => expect(share).toHaveBeenCalledTimes(1));
+      const [{ files }] = share.mock.calls[0] as unknown as [{ files: File[] }];
+      expect(files[0]!.name).toMatch(
+        /^memoria-account-\d{4}-\d\d-\d\d\.jsonl\.gz$/,
+      );
+      expect(clicked).not.toHaveBeenCalled();
+    } finally {
+      clicked.mockRestore();
+      vi.unstubAllGlobals();
       vi.useRealTimers();
     }
   });

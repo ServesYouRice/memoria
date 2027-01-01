@@ -30,7 +30,9 @@ import {
   type CanvasCapabilities,
   type CanvasItem,
 } from "@/types/canvas";
+import { toast } from "sonner";
 import { pdfFileUrl } from "@/lib/pdf/pdf-content";
+import { saveFromServer, savesThroughShareSheet } from "@/lib/save-file";
 import { openPdf } from "./PdfItem";
 import { pileTransformMenuItems, usePileTransform } from "./PileTransformMenu";
 import { openSavedLink, openableUrl } from "@/lib/bookmarks/open-link";
@@ -233,7 +235,19 @@ export function CanvasContextMenu({
             component="a"
             href={pdfFileUrl(pdf.assetId, { download: true })}
             download={pdf.filename}
-            onClick={onClose}
+            onClick={(event: React.MouseEvent) => {
+              onClose();
+              // On an iPhone or iPad the Files app is reached through the
+              // share sheet; elsewhere the link downloads the file.
+              if (!savesThroughShareSheet()) return;
+              event.preventDefault();
+              void saveFromServer(
+                pdfFileUrl(pdf.assetId, { download: true }),
+                pdf.filename,
+              ).catch(() =>
+                toast.error("Could not load the PDF. Please try again."),
+              );
+            }}
           >
             <ListItemIcon>
               <DownloadIcon fontSize="small" />

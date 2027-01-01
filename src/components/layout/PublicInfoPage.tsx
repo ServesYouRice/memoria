@@ -1,54 +1,15 @@
 "use client";
 
 import Link from "next/link";
-import {
-  AppBar,
-  Box,
-  Button,
-  Container,
-  Divider,
-  Stack,
-  Toolbar,
-  Typography,
-} from "@mui/material";
-import { useSession } from "@/lib/auth-client";
-import { MemoriaLogo } from "@/components/MemoriaLogo";
-import { AppShell, SHELL_MAX_WIDTH } from "@/components/layout/AppShell";
+import { Box, Button, Divider, Stack, Typography } from "@mui/material";
+import { ReadingColumn } from "@/components/layout/ReadingColumn";
 
-function PublicTopBar({ signInVisible }: { signInVisible: boolean }) {
-  return (
-    <AppBar position="sticky">
-      <Container maxWidth={SHELL_MAX_WIDTH}>
-        <Toolbar disableGutters sx={{ gap: 1 }}>
-          <Box
-            component={Link}
-            href="/"
-            sx={{
-              display: "flex",
-              alignItems: "center",
-              gap: 1,
-              textDecoration: "none",
-              color: "inherit",
-              flexGrow: 1,
-            }}
-          >
-            <MemoriaLogo size={32} />
-            <Typography variant="h6" component="span" sx={{ fontWeight: 700 }}>
-              Memoria
-            </Typography>
-          </Box>
-          {signInVisible && (
-            <Button component={Link} href="/auth/login" variant="contained">
-              Sign in
-            </Button>
-          )}
-        </Toolbar>
-      </Container>
-    </AppBar>
-  );
-}
-
-function InfoContent({
+/**
+ * Help, Status, Privacy and Terms. The bar around them comes from the layout
+ * (`SiteFrame`): they never require a session, and their content renders the
+ * same with and without one.
+ */
+export function PublicInfoPage({
   title,
   description,
   children,
@@ -58,7 +19,7 @@ function InfoContent({
   children: React.ReactNode;
 }) {
   return (
-    <>
+    <ReadingColumn width="md">
       <Typography component="h1" variant="h2" sx={{ textWrap: "balance" }}>
         {title}
       </Typography>
@@ -95,44 +56,7 @@ function InfoContent({
           Terms
         </Button>
       </Stack>
-    </>
-  );
-}
-
-/**
- * Help, Status, Privacy and Terms. Signed-in users get the normal app shell;
- * visitors get a simple bar with the logo and "Sign in". The page never
- * requires a session: its content renders the same either way.
- */
-export function PublicInfoPage(props: {
-  title: string;
-  description: string;
-  children: React.ReactNode;
-}) {
-  const { data: session, isPending } = useSession();
-
-  if (session?.user) {
-    return (
-      <AppShell readingWidth="md">
-        <InfoContent {...props} />
-      </AppShell>
-    );
-  }
-
-  return (
-    <Box sx={{ minHeight: "100dvh", bgcolor: "background.default" }}>
-      <PublicTopBar signInVisible={!isPending} />
-      <Container
-        component="main"
-        id="main-content"
-        maxWidth={SHELL_MAX_WIDTH}
-        sx={{ py: { xs: 4, md: 8 } }}
-      >
-        <Box sx={{ maxWidth: (theme) => theme.breakpoints.values.md }}>
-          <InfoContent {...props} />
-        </Box>
-      </Container>
-    </Box>
+    </ReadingColumn>
   );
 }
 

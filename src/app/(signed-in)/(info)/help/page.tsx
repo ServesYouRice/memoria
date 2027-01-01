@@ -104,7 +104,8 @@ export default async function HelpPage() {
         You are not locked in. Export every canvas as PNG, PDF, Markdown or JSON
         at any time, and download a copy of your whole account from Settings.
         Memoria is free software you can run on your own server, so you can keep
-        using your own copy whatever happens to this one.
+        using your own copy whatever happens to this one. On an iPhone or iPad,
+        choose Save to Files to keep the file in iCloud Drive.
       </InfoSection>
       <InfoSection title="Troubleshooting">
         Retry a failed canvas load from its error banner. Check the Status page
