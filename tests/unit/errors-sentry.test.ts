@@ -65,7 +65,7 @@ describe("sentry.server.config", () => {
       exception: { values: [{ value: "connect ECONNREFUSED 127.0.0.1:6379" }] },
     };
     const kept = options.beforeSend ? options.beforeSend(event) : event;
-    expect(kept).toBe(event);
+    expect(kept).toEqual(event);
   });
 });
 

@@ -230,9 +230,19 @@ pnpm gate integration    # PostgreSQL integration + schema drift (TEST_DATABASE_
 pnpm gate redis          # real Valkey under the shared-cluster ACL (~memoria:*, &memoria:*) (docker)
 pnpm gate container      # clean image build + CycloneDX SBOM (docker, syft)
 pnpm gate e2e            # production-image E2E + ops smoke: chromium, firefox, webkit (docker)
+pnpm gate perf           # canvas speed with 2,000 items: chromium (docker); by hand, see below
 pnpm gate all            # every stage above
 pnpm gate --list         # stage descriptions
 ```
+
+`perf` is the one stage nothing runs by itself, because it measures the machine
+as much as the code. Run it before merging a change to the canvas; the pre-push
+hook names such pushes
+([why, and when](./docs/operations/resource-budgets.md#when-it-runs)).
+
+`pnpm drill` breaks the production image on purpose: a migration that fails
+halfway, a very large export, a lost cache
+([when, and the last results](./docs/operations/failure-drills.md)).
 
 Set `GATE_STRICT_RUNTIME=1` to fail (instead of warn) when the local Node or
 pnpm differs from the pinned versions. Run `pnpm doctor` for environment checks.

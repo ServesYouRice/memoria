@@ -86,14 +86,15 @@ pnpm type-check
 pnpm test -- --run
 pnpm build
 pnpm smoke
-pnpm gate [build|audit|integration|redis|container|e2e|all]
+pnpm gate [build|audit|integration|redis|container|e2e|perf|all]
 ```
 
 `pnpm gate` (fast stage by default) is the local gate, run before the push;
 service-backed or browser stages are explicit opt-ins. The release build on
 GitHub is no substitute for it. Run `build` for
 build-affecting changes, `integration` for schema, SQL, or transaction changes,
-and `e2e` for runtime, auth, or UI flow changes.
+`e2e` for runtime, auth, or UI flow changes, and `perf` for changes to how the
+canvas draws or loads.
 
 Report commands that were not run or did not pass; never infer success.
 

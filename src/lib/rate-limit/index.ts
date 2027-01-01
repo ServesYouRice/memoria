@@ -62,6 +62,9 @@ import { incrementOperationalCounter } from "@/lib/operations/runtime-metrics";
 let sharedStore: RateLimitStore | null = null;
 const limiterCache = new Map<string, RateLimiter>();
 
+/** How soon to try again when the shared store could not be asked. */
+const STORE_FAILURE_RETRY_SECONDS = 5;
+
 /**
  * Sliding Window Rate Limiter
  */
@@ -112,13 +115,19 @@ export class SlidingWindowRateLimiter implements RateLimiter {
       // Production requires Redis. If that shared abuse control is unavailable,
       // fail closed rather than silently removing the protection.
       const failClosed = process.env.NODE_ENV === "production";
+      // Nothing was counted, so the window says nothing about when to retry:
+      // autosave and the sign-in form would wait minutes for a cache that is
+      // back within seconds.
+      const resetIn = failClosed
+        ? STORE_FAILURE_RETRY_SECONDS
+        : this.config.windowSeconds;
       return {
         allowed: !failClosed,
         current: 0,
         limit: this.config.maxRequests,
         remaining: failClosed ? 0 : this.config.maxRequests,
-        resetAt: Math.floor(now / 1000) + this.config.windowSeconds,
-        resetIn: this.config.windowSeconds,
+        resetAt: Math.floor(now / 1000) + resetIn,
+        resetIn,
       };
     }
   }

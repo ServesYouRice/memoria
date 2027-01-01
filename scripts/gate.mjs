@@ -46,6 +46,10 @@ const BUILD_ENV = {
   SENDGRID_API_KEY: 'ci-placeholder-sendgrid-key',
 };
 
+// IMP-156. Unpacked size of all layers, as `docker history` counts it. The
+// column of `docker images` can show the compressed copy on top of that.
+export const IMAGE_SIZE_LIMIT_BYTES = 1_000_000_000;
+
 const DENIED_LICENSES = ['GPL-3.0', 'AGPL-3.0'];
 
 // pnpm is a .cmd shim on Windows, which spawnSync runs only through a shell.
@@ -99,10 +103,11 @@ export const STAGES = {
     ],
   },
   container: {
-    summary: 'clean production image build and CycloneDX SBOM (needs docker, syft)',
+    summary: 'clean production image build, its size and CycloneDX SBOM (needs docker, syft)',
     requireBins: ['docker', 'syft'],
     steps: [
       { cmd: 'docker', args: ['build', '--pull', '--tag', 'memoria:local', '.'] },
+      { fn: checkImageSize, label: 'image size under 1 GB' },
       {
         cmd: 'syft',
         args: ['memoria:local', '-o', 'cyclonedx-json=memoria-sbom.cdx.json'],
@@ -119,6 +124,9 @@ export const STAGES = {
       pnpm('test:e2e'), // evidence: playwright-report/, test-results/
     ],
   },
+  // Nothing runs this stage by itself, because it measures the machine as much
+  // as the code. When to run it, and why: docs/operations/resource-budgets.md,
+  // "When it runs".
   perf: {
     summary:
       'canvas speed with 2,000 items on the production image: open time and frame times (chromium); needs docker',
@@ -139,6 +147,29 @@ function run({ cmd, args, env }) {
     shell,
   });
   return result.status === 0;
+}
+
+/** Sums `docker history --human=false --format {{.Size}}` (one size a line). */
+export function sumLayerSizes(output) {
+  const sizes = output.trim().split(/\s+/).map(Number);
+  return sizes.some(Number.isNaN) ? NaN : sizes.reduce((sum, size) => sum + size, 0);
+}
+
+function checkImageSize() {
+  const result = spawnSync(
+    'docker',
+    ['history', '--human=false', '--format', '{{.Size}}', 'memoria:local'],
+    { shell, encoding: 'utf8' },
+  );
+  const bytes = result.status === 0 ? sumLayerSizes(result.stdout) : NaN;
+  if (!(bytes > 0)) {
+    console.error(`could not read the image size: ${result.stderr || result.stdout}`);
+    return false;
+  }
+  console.log(`memoria:local is ${(bytes / 1e6).toFixed(0)} MB unpacked`);
+  if (bytes <= IMAGE_SIZE_LIMIT_BYTES) return true;
+  console.error('over 1 GB: `docker history memoria:local` names the layers');
+  return false;
 }
 
 function checkDeniedLicenses() {

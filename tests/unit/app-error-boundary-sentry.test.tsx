@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 const sentry = vi.hoisted(() => ({
   captureException: vi.fn(),
   init: vi.fn(),
+  makeFetchTransport: vi.fn(),
   replayIntegration: vi.fn(() => ({ name: "Replay" })),
 }));
 

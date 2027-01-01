@@ -122,6 +122,25 @@ before relying on this behavior.
   (a job that is safe to run twice), read the new one, stop writing the old
   one; release; then drop the old column in a marked contract migration.
 
+### When a migration fails halfway
+
+The release that runs keeps serving and the new one stays out of traffic; no
+person has to act for that. Prisma runs the statements of a migration one by
+one, so the statements before the failure stay in the database. It then
+refuses every later migration (P3009) until someone decides:
+
+1. Read the error: the Job's log, or `logs` in `_prisma_migrations`.
+2. Make the migration safe to run on what is there: `ADD COLUMN IF NOT EXISTS`,
+   `CREATE TABLE IF NOT EXISTS`. It never finished anywhere, so this one may be
+   edited. Release the image that carries the repaired file.
+3. With the owner's login, run
+   `pnpm exec prisma migrate resolve --rolled-back <migration name>`, then the
+   migration Job again. The new release turns ready by itself.
+
+A migration that must happen completely or not at all goes between `BEGIN;` and
+`COMMIT;` (not possible with `CREATE INDEX CONCURRENTLY`). `pnpm drill
+migration` rehearses all of this ([results](docs/operations/failure-drills.md)).
+
 ## Rollback
 
 Revert the release commit in `infra`; Flux rolls back the pods. The schema is
