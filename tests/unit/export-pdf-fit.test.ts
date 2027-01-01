@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const state = vi.hoisted(() => ({
   image: { width: 1000, height: 500 },
   addImage: vi.fn(),
-  save: vi.fn(),
+  output: vi.fn(() => new Blob(["%PDF"])),
 }));
 
 vi.mock("jspdf", () => ({
@@ -15,7 +15,7 @@ vi.mock("jspdf", () => ({
       return state.image;
     }
     addImage = state.addImage;
-    save = state.save;
+    output = state.output;
   },
 }));
 
@@ -31,19 +31,20 @@ function drawn() {
 describe("exportToPDF page fit", () => {
   beforeEach(() => {
     state.addImage.mockReset();
-    state.save.mockReset();
   });
 
   it("fits a tall snapshot inside the page height, keeping the aspect ratio", async () => {
     state.image = { width: 600, height: 1200 };
-    await exportToPDF("board", capture);
+    const file = await exportToPDF("board", capture);
     const { x, y, w, h } = drawn();
     expect(h).toBeLessThanOrEqual(210 + 1e-9);
     expect(w).toBeLessThanOrEqual(297 + 1e-9);
     expect(w / h).toBeCloseTo(0.5);
     expect(x).toBeGreaterThanOrEqual(0);
     expect(y).toBeGreaterThanOrEqual(0);
-    expect(state.save).toHaveBeenCalledWith("board.pdf");
+    expect(state.output).toHaveBeenCalledWith("blob");
+    expect(file.name).toBe("board.pdf");
+    expect(file.type).toBe("application/pdf");
   });
 
   it("still fills the page width with a wide snapshot", async () => {

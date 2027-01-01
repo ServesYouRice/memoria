@@ -44,7 +44,7 @@ describe("licence and promise (IMP-112)", () => {
     ]);
     const readme = read("README.md");
     for (const feature of ALWAYS_FREE) expect(readme).toContain(`- ${feature}`);
-    const help = read("src/app/help/page.tsx");
+    const help = read("src/app/(signed-in)/(info)/help/page.tsx");
     expect(help).toContain('title="Always free"');
     expect(help).toContain("ALWAYS_FREE.map");
   });

@@ -39,6 +39,11 @@ import {
 } from "@/lib/export/export-utils";
 import { toJsonCanvas } from "@/lib/canvas-formats/json-canvas";
 import { describeCounts } from "@/lib/canvas-formats/describe";
+import {
+  saveFile,
+  savesThroughShareSheet,
+  type SaveOutcome,
+} from "@/lib/save-file";
 
 const EXPORT_PADDING = 40;
 /** Selector name matching no Konva layer, keeping dot/grid overlays visible. */
@@ -104,6 +109,16 @@ const FORMAT_OPTIONS: {
   },
 ];
 
+const saveText = (content: string, filename: string, type: string) =>
+  saveFile(new File([content], filename, { type }));
+
+/** The bytes of a `data:image/png;base64,` address as a file. */
+function pngFile(dataUrl: string, filename: string): File {
+  const binary = atob(dataUrl.slice(dataUrl.indexOf(",") + 1));
+  const bytes = Uint8Array.from(binary, (char) => char.charCodeAt(0));
+  return new File([bytes], filename, { type: "image/png" });
+}
+
 export function ExportDialog({
   open,
   onClose,
@@ -146,6 +161,7 @@ export function ExportDialog({
   const handleExport = async () => {
     setIsExporting(true);
     setExportError(null);
+    let outcome: SaveOutcome | undefined;
     try {
       const filename = canvasName.replace(/[^a-z0-9]/gi, "_").toLowerCase();
 
@@ -154,11 +170,11 @@ export function ExportDialog({
         // whole canvas.
         const allItems = await fetchAllCanvasItems(canvasId, items);
         const json = await exportToJSON(canvasId, canvasName, allItems);
-        downloadFile(json, `${filename}.json`, "application/json");
+        outcome = await saveText(json, `${filename}.json`, "application/json");
       } else if (format === "canvas") {
         const allItems = await fetchAllCanvasItems(canvasId, items);
         const { file } = toJsonCanvas(allItems);
-        downloadFile(
+        outcome = await saveText(
           JSON.stringify(file, null, 2),
           `${filename}.canvas`,
           "application/json",
@@ -166,23 +182,21 @@ export function ExportDialog({
       } else if (format === "markdown") {
         const allItems = await fetchAllCanvasItems(canvasId, items);
         const md = await exportToMarkdown(canvasId, canvasName, allItems);
-        downloadFile(md, `${filename}.md`, "text/markdown");
+        outcome = await saveText(md, `${filename}.md`, "text/markdown");
       } else if (format === "pdf") {
         const dataUrl = await captureBoard();
-        if (dataUrl) await exportToPDF(filename, dataUrl);
+        if (dataUrl) {
+          outcome = await saveFile(await exportToPDF(filename, dataUrl));
+        }
       } else if (format === "png") {
         const dataUrl = await captureBoard();
         if (dataUrl) {
-          const link = document.createElement("a");
-          link.download = `${filename}.png`;
-          link.href = dataUrl;
-          document.body.appendChild(link);
-          link.click();
-          document.body.removeChild(link);
+          outcome = await saveFile(pngFile(dataUrl, `${filename}.png`));
         }
       }
 
-      onClose();
+      // The system's sheet was closed without saving: the choice stays open.
+      if (outcome !== "cancelled") onClose();
     } catch (error) {
       console.error("Export failed:", error);
       setExportError(
@@ -193,18 +207,6 @@ export function ExportDialog({
     } finally {
       setIsExporting(false);
     }
-  };
-
-  const downloadFile = (content: string, filename: string, type: string) => {
-    const blob = new Blob([content], { type });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = filename;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
   };
 
   return (
@@ -360,6 +362,15 @@ export function ExportDialog({
             item, tag, arrow and poll question. Images, PDFs and poll votes are
             not included.
           </Alert>
+        )}
+        {savesThroughShareSheet() && (
+          <Typography
+            variant="body2"
+            sx={{ color: "text.secondary", mt: 2, textWrap: "pretty" }}
+          >
+            To keep the file in iCloud Drive or on this device, choose Save to
+            Files in the next step.
+          </Typography>
         )}
       </DialogContent>
       <DialogActions sx={{ px: 3, pb: 2.5, pt: 1 }}>

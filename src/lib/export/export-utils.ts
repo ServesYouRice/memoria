@@ -409,7 +409,7 @@ export async function preloadItemImages(
 export async function exportToPDF(
   name: string,
   dataUrl: string,
-): Promise<void> {
+): Promise<File> {
   // Dynamic import to reduce bundle size
   const { jsPDF } = await import("jspdf");
 
@@ -437,5 +437,7 @@ export async function exportToPDF(
     drawWidth,
     drawHeight,
   );
-  pdf.save(`${name}.pdf`);
+  return new File([pdf.output("blob")], `${name}.pdf`, {
+    type: "application/pdf",
+  });
 }

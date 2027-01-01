@@ -14,6 +14,7 @@ const navigationMocks = vi.hoisted(() => ({
   push: vi.fn(),
   unread: 3,
   signedIn: true,
+  pending: false,
   pathname: "/dashboard",
 }));
 
@@ -39,7 +40,7 @@ vi.mock("@/lib/auth-client", () => ({
     data: navigationMocks.signedIn
       ? { user: { name: "Ada", email: "ada@example.com", image: null } }
       : null,
-    isPending: false,
+    isPending: navigationMocks.pending,
   }),
   signOutAndRedirect: vi.fn(),
 }));
@@ -54,12 +55,14 @@ vi.mock("@/components/ThemeToggle", () => ({
 
 import { AppShell } from "@/components/layout/AppShell";
 import { PublicInfoPage } from "@/components/layout/PublicInfoPage";
+import { SiteFrame } from "@/components/layout/SiteFrame";
 
 afterEach(() => {
   cleanup();
   navigationMocks.push.mockReset();
   navigationMocks.unread = 3;
   navigationMocks.signedIn = true;
+  navigationMocks.pending = false;
   navigationMocks.pathname = "/dashboard";
 });
 
@@ -225,29 +228,47 @@ describe("focus after a page change", () => {
   });
 });
 
-describe("public information pages", () => {
-  it("show the normal app top bar to signed-in users", () => {
-    render(
-      <PublicInfoPage title="Help" description="Guidance">
-        <p>Body</p>
-      </PublicInfoPage>,
-    );
+describe("the frame around every page", () => {
+  const help = (
+    <PublicInfoPage title="Help" description="Guidance">
+      <p>Body</p>
+    </PublicInfoPage>
+  );
 
+  it("keeps one top bar on the way to Help and back for signed-in people", () => {
+    const { rerender } = render(
+      <SiteFrame>
+        <h1>Canvases</h1>
+      </SiteFrame>,
+    );
+    const bar = screen.getByRole("banner");
+
+    for (const pathname of ["/help", "/status", "/privacy", "/terms"]) {
+      navigationMocks.pathname = pathname;
+      rerender(<SiteFrame>{help}</SiteFrame>);
+      expect(screen.getByRole("banner"), pathname).toBe(bar);
+    }
     expect(
       screen.getByRole("navigation", { name: "Primary navigation" }),
     ).toBeTruthy();
     expect(
       screen.getByRole("heading", { level: 1, name: "Help" }),
     ).toBeTruthy();
+    expect(screen.getAllByRole("main")).toHaveLength(1);
+
+    navigationMocks.pathname = "/dashboard";
+    rerender(
+      <SiteFrame>
+        <h1>Canvases</h1>
+      </SiteFrame>,
+    );
+    expect(screen.getByRole("banner")).toBe(bar);
   });
 
-  it("show the logo and Sign in to visitors without requiring a session", () => {
+  it("shows visitors the logo and Sign in, without requiring a session", () => {
     navigationMocks.signedIn = false;
-    render(
-      <PublicInfoPage title="Help" description="Guidance">
-        <p>Body</p>
-      </PublicInfoPage>,
-    );
+    navigationMocks.pathname = "/help";
+    render(<SiteFrame>{help}</SiteFrame>);
 
     expect(
       screen.queryByRole("navigation", { name: "Primary navigation" }),
@@ -255,6 +276,15 @@ describe("public information pages", () => {
     expect(
       screen.getByRole("link", { name: "Sign in" }).getAttribute("href"),
     ).toBe("/auth/login");
+    expect(screen.getByRole("main").textContent).toContain("Body");
+  });
+
+  it("does not offer Sign in while it is unknown who is there", () => {
+    navigationMocks.signedIn = false;
+    navigationMocks.pending = true;
+    navigationMocks.pathname = "/help";
+    render(<SiteFrame>{help}</SiteFrame>);
+    expect(screen.queryByRole("link", { name: "Sign in" })).toBeNull();
     expect(screen.getByRole("main").textContent).toContain("Body");
   });
 });
