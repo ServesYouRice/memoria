@@ -8,6 +8,7 @@ import React, {
   useLayoutEffect,
 } from "react";
 import { Stage } from "react-konva";
+import { useShallow } from "zustand/react/shallow";
 import { useCanvasStore } from "@/stores/canvasStore";
 import { Alert, Box, Button, Paper, Typography, alpha } from "@mui/material";
 import { useSession } from "@/lib/auth-client";
@@ -443,7 +444,8 @@ function CanvasBoardContent({ canvasId }: CanvasBoardProps) {
       toast.error(`Canvas item could not be saved: ${error.message}`),
   });
 
-  // Store state
+  // Store state. Only these values: a wheel zoom writes `currentZoom` on every
+  // frame, and that must not re-render the board (IMP-103).
   const {
     gridVisible,
     setGridVisible,
@@ -452,7 +454,17 @@ function CanvasBoardContent({ canvasId }: CanvasBoardProps) {
     activeTool,
     setActiveTool,
     setZoom: setStoreZoom,
-  } = useCanvasStore();
+  } = useCanvasStore(
+    useShallow((state) => ({
+      gridVisible: state.gridVisible,
+      setGridVisible: state.setGridVisible,
+      snapToGrid: state.snapToGrid,
+      setSnapToGrid: state.setSnapToGrid,
+      activeTool: state.activeTool,
+      setActiveTool: state.setActiveTool,
+      setZoom: state.setZoom,
+    })),
+  );
 
   useEffect(() => {
     setStoreZoom(zoom);
