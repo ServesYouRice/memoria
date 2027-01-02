@@ -158,7 +158,13 @@ function ReadonlyTableItem({ item }: { item: CanvasItem }) {
   );
 }
 
-function ReadonlyPdfItem({ item }: { item: CanvasItem }) {
+function ReadonlyPdfItem({
+  item,
+  uploadAccess,
+}: {
+  item: CanvasItem;
+  uploadAccess?: string;
+}) {
   const palette = useCanvasPalette();
   if (!isPdfContent(item.content)) return null;
   return (
@@ -168,6 +174,7 @@ function ReadonlyPdfItem({ item }: { item: CanvasItem }) {
         width={item.width}
         height={item.height}
         palette={palette}
+        uploadAccess={uploadAccess}
       />
     </Group>
   );
@@ -291,9 +298,12 @@ function ReadonlyNoteItem({ item }: { item: CanvasItem }) {
 export function ReadonlyCanvasItem({
   item,
   itemsById,
+  uploadAccess,
 }: {
   item: CanvasItem;
   itemsById: ReadonlyMap<string, CanvasItem>;
+  /** Opens uploads for viewers of a public link or embed. */
+  uploadAccess?: string;
 }) {
   const palette = useCanvasPalette();
   if (item.type === ItemType.NOTE && isNoteContent(item.content)) {
@@ -605,7 +615,7 @@ export function ReadonlyCanvasItem({
   }
 
   if (item.type === ItemType.PDF) {
-    return <ReadonlyPdfItem item={item} />;
+    return <ReadonlyPdfItem item={item} uploadAccess={uploadAccess} />;
   }
 
   return null;
@@ -613,10 +623,13 @@ export function ReadonlyCanvasItem({
 
 interface ReadonlyCanvasItemLayerProps {
   items: CanvasItem[];
+  /** Opens the canvas's uploads: these viewers have no session. */
+  uploadAccess: string;
 }
 
 export function ReadonlyCanvasItemLayer({
   items,
+  uploadAccess,
 }: ReadonlyCanvasItemLayerProps) {
   const itemsById = React.useMemo(
     () => new Map(items.map((item) => [item.id, item])),
@@ -625,7 +638,12 @@ export function ReadonlyCanvasItemLayer({
   return (
     <Layer>
       {items.map((item) => (
-        <ReadonlyCanvasItem key={item.id} item={item} itemsById={itemsById} />
+        <ReadonlyCanvasItem
+          key={item.id}
+          item={item}
+          itemsById={itemsById}
+          uploadAccess={uploadAccess}
+        />
       ))}
     </Layer>
   );

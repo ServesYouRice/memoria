@@ -30,6 +30,7 @@ import { useForm, Controller } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { bookmarkContentSchema } from "@/lib/validation/canvas-item";
+import { fetchedFields } from "@/lib/bookmarks/fetched-fields";
 import { useCreateCanvasItem } from "@/lib/hooks/use-canvas-items";
 import { useDebounce } from "@/lib/hooks/use-debounce";
 import { ItemType } from "@/types/canvas";
@@ -217,6 +218,7 @@ export function CreateBookmarkDialog({
           previewImage: metadata?.previewImage,
           siteName: metadata?.siteName,
           unfurledAt: metadata?.unfurledAt,
+          fetched: fetchedFields(metadata),
         },
         tags: data.tags || [],
       });

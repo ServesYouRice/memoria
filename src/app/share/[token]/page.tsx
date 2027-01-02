@@ -419,7 +419,10 @@ export default function SharePage({ params }: SharePageProps) {
               zoom={zoom}
               position={position}
             />
-            <ReadonlyCanvasItemLayer items={items} />
+            <ReadonlyCanvasItemLayer
+              items={items}
+              uploadAccess={shareUploadAccess(token)}
+            />
           </Stage>
         )}
       </Box>

@@ -209,9 +209,7 @@ export async function GET(request: NextRequest, { params }: RouteContext) {
             select: commentUserSelect,
           },
         },
-        orderBy: {
-          createdAt: "asc",
-        },
+        orderBy: [{ createdAt: "asc" }, { id: "asc" }],
         take: limit,
         skip: offset,
       }),

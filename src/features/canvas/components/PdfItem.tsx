@@ -26,10 +26,15 @@ const BUTTON_HEIGHT = 28;
 
 /**
  * IMP-113: open a PDF card's file in the browser's own viewer, in a new
- * tab. The file is never drawn inside the app.
+ * tab. The file is never drawn inside the app. `uploadAccess` opens it for
+ * viewers of a public link or embed.
  */
-export function openPdf(content: { assetId: string }) {
-  window.open(pdfFileUrl(content.assetId), "_blank", "noopener,noreferrer");
+export function openPdf(content: { assetId: string }, uploadAccess?: string) {
+  window.open(
+    pdfFileUrl(content.assetId, { access: uploadAccess }),
+    "_blank",
+    "noopener,noreferrer",
+  );
 }
 
 function setCursor(event: Konva.KonvaEventObject<MouseEvent>, cursor: string) {
@@ -47,17 +52,20 @@ export function PdfCardFace({
   height,
   palette,
   selected = false,
+  uploadAccess,
 }: {
   content: PdfContent;
   width: number;
   height: number;
   palette: CanvasPalette;
   selected?: boolean;
+  /** Opens uploads for viewers of a public link or embed. */
+  uploadAccess?: string;
 }) {
   const innerWidth = Math.max(0, width - PADDING * 2);
   const open = (event: Konva.KonvaEventObject<Event>) => {
     event.cancelBubble = true;
-    openPdf(content);
+    openPdf(content, uploadAccess);
   };
   return (
     <>

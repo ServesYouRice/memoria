@@ -115,6 +115,28 @@ describe("EditBookmarkDialog metadata", () => {
     });
   });
 
+  it("keeps what the page last gave while the URL is unchanged, and drops it with the URL", async () => {
+    const fetched = { title: "Old title", description: "Old description" };
+    const saved = {
+      ...item,
+      content: { ...(item.content as object), fetched },
+    } as unknown as CanvasItem;
+    const dialog = () =>
+      render(
+        <EditBookmarkDialog open onClose={() => undefined} item={saved} />,
+      );
+    dialog();
+    await waitFor(() => expect(urlInput().value).toBe(OLD_URL));
+    expect((await submitted()).fetched).toEqual(fetched);
+
+    cleanup();
+    hooks.mutateAsync.mockClear();
+    dialog();
+    await waitFor(() => expect(urlInput().value).toBe(OLD_URL));
+    fireEvent.change(urlInput(), { target: { value: NEW_URL } });
+    expect((await submitted()).fetched).toBeUndefined();
+  });
+
   it("submits re-fetched metadata with a fresh unfurledAt for the current URL", async () => {
     vi.stubGlobal(
       "fetch",
@@ -134,6 +156,7 @@ describe("EditBookmarkDialog metadata", () => {
       url: NEW_URL,
       title: "New title",
       siteName: "New site",
+      fetched: { title: "New title" },
     });
     expect(content.description).toBeUndefined();
     expect(content.unfurledAt).not.toBe(OLD_UNFURLED_AT);

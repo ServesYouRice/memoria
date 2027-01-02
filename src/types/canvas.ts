@@ -147,6 +147,8 @@ export interface BookmarkContent {
   unfurledAt?: string;
   /** Two-line "what is this", written by link enrichment. */
   summary?: string;
+  /** What the page itself last gave; see `bookmarkFetchedSchema`. */
+  fetched?: { title?: string; description?: string; image?: string };
 }
 
 /**

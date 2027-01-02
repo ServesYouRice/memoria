@@ -13,6 +13,7 @@ vi.mock("@/lib/auth", () => ({ auth: vi.fn(async () => session) }));
 import { prisma } from "@/lib/db";
 import { GET as search } from "@/app/api/v1/search/route";
 import { GET as trash } from "@/app/api/v1/trash/route";
+import { GET as comments } from "@/app/api/v1/items/[itemId]/comments/route";
 
 afterAll(async () => {
   await prisma.$disconnect();
@@ -41,6 +42,7 @@ async function seed(extra: object = {}) {
       ...extra,
     })),
   });
+  return { user, canvas };
 }
 
 async function readAll<T>(
@@ -87,5 +89,36 @@ describe("paged lists with ties", () => {
     );
     expect(seen).toHaveLength(COUNT);
     expect(new Set(seen).size).toBe(COUNT);
+  });
+
+  it("a card shows every comment once, in the same order on every page", async () => {
+    const { user, canvas } = await seed();
+    const item = await prisma.canvasItem.findFirstOrThrow({
+      where: { canvasId: canvas.id },
+    });
+    const ids = Array.from({ length: COUNT }, () =>
+      randomBytes(12).toString("hex"),
+    );
+    await prisma.comment.createMany({
+      data: ids.map((id) => ({
+        id,
+        itemId: item.id,
+        userId: user.id,
+        content: "Same moment",
+        createdAt: new Date("2026-01-01T00:00:00Z"),
+      })),
+    });
+    const seen = await readAll(
+      (offset) =>
+        comments(
+          new NextRequest(
+            `http://localhost/api/v1/items/${item.id}/comments?limit=20&offset=${offset}`,
+          ),
+          { params: Promise.resolve({ itemId: item.id }) },
+        ),
+      (body: { comments: Array<{ id: string }> }) =>
+        body.comments.map((row) => row.id),
+    );
+    expect(seen).toEqual([...ids].sort());
   });
 });

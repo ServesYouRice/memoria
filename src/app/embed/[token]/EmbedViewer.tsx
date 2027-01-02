@@ -136,7 +136,10 @@ export function EmbedViewer({
                 zoom={zoom}
                 position={position}
               />
-              <ReadonlyCanvasItemLayer items={items} />
+              <ReadonlyCanvasItemLayer
+                items={items}
+                uploadAccess={uploadAccess}
+              />
             </Stage>
           )
         )}

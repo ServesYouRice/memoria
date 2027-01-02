@@ -70,6 +70,7 @@ import {
   uploadFileDirect,
 } from "@/lib/uploads/direct-upload-client";
 import { ALLOWED_IMAGE_MIME_TYPES } from "@/lib/uploads/file-types";
+import { fetchedFields } from "@/lib/bookmarks/fetched-fields";
 import { MAX_NOTE_TEXT_LENGTH } from "@/lib/constants";
 import { EMPTY_VERSIONED_NOTE_CONTENT } from "@/components/RichTextEditor";
 import {
@@ -905,6 +906,7 @@ function CanvasBoardContent({ canvasId }: CanvasBoardProps) {
               previewImage: unfurled?.previewImage,
               siteName: unfurled?.siteName,
               unfurledAt: unfurled?.unfurledAt,
+              fetched: fetchedFields(unfurled),
             },
             tags: [],
           });
