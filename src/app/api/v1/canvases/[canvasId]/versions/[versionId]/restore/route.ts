@@ -5,7 +5,6 @@ import { requireAuth, requireCanvasAccess } from "@/lib/api/auth";
 import { prisma } from "@/lib/db";
 import {
   ApiError,
-  ConflictError,
   NotFoundError,
   ValidationError,
   errorResponse,
@@ -113,7 +112,7 @@ export async function POST(request: NextRequest, { params }: RouteContext) {
         }
         const snapshot = snapshotSchema.parse(version.snapshot);
         const seen = new Set<string>();
-        const rows = snapshot.items.map((item) => {
+        const snapshotRows = snapshot.items.map((item) => {
           if (seen.has(item.id))
             throw new ValidationError("Version contains duplicate item IDs");
           seen.add(item.id);
@@ -125,16 +124,24 @@ export async function POST(request: NextRequest, { params }: RouteContext) {
             }),
           };
         });
+        // A card that was moved to another canvas since stays there: item ids
+        // are global, and a restore never takes a card out of another canvas.
+        // The answer gives only how many were left out, not where they are.
+        const movedIds = new Set(
+          snapshotRows.length
+            ? (
+                await tx.canvasItem.findMany({
+                  where: {
+                    id: { in: snapshotRows.map((item) => item.id) },
+                    canvasId: { not: canvasId },
+                  },
+                  select: { id: true },
+                })
+              ).map((item) => item.id)
+            : [],
+        );
+        const rows = snapshotRows.filter((item) => !movedIds.has(item.id));
         const ids = rows.map((item) => item.id);
-        const collisions = ids.length
-          ? await tx.canvasItem.count({
-              where: { id: { in: ids }, canvasId: { not: canvasId } },
-            })
-          : 0;
-        if (collisions)
-          throw new ConflictError(
-            "Version item identity conflicts with another canvas",
-          );
         const rowsJson = JSON.stringify(rows);
 
         // Save the state being replaced as a manual version before anything
@@ -250,7 +257,10 @@ export async function POST(request: NextRequest, { params }: RouteContext) {
           payload: { eventId: event.id },
           dedupeKey: `canvas.restore.publish:${event.id}`,
         });
-        return restoredCanvas;
+        return {
+          restoreRevision: restoredCanvas.restoreRevision,
+          movedItemCount: movedIds.size,
+        };
       },
       { maxWait: 5_000, timeout: 15_000 },
     );
@@ -258,6 +268,7 @@ export async function POST(request: NextRequest, { params }: RouteContext) {
     return NextResponse.json({
       success: true,
       restoreRevision: result.restoreRevision,
+      movedItemCount: result.movedItemCount,
     });
   } catch (error) {
     return errorResponse(error, request.url);

@@ -34,7 +34,7 @@ export const GET = withApiHandler(
     const [connections, total] = await Promise.all([
       prisma.itemConnection.findMany({
         where: { canvasId },
-        orderBy: { createdAt: "asc" },
+        orderBy: [{ createdAt: "asc" }, { id: "asc" }],
         take: limit,
         skip: offset,
       }),

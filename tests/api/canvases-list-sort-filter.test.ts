@@ -151,6 +151,7 @@ describe("GET /api/v1/canvases sort and filter (IMP-136)", () => {
     ]);
     expect(mocks.findMany.mock.calls[0][0].orderBy).toEqual([
       { updatedAt: "desc" },
+      { id: "asc" },
     ]);
   });
 
@@ -159,6 +160,7 @@ describe("GET /api/v1/canvases sort and filter (IMP-136)", () => {
     expect(mocks.findMany.mock.calls[0][0].orderBy).toEqual([
       { name: "asc" },
       { updatedAt: "desc" },
+      { id: "asc" },
     ]);
     expect(names(body)).toEqual([...names(body)].sort());
   });

@@ -389,7 +389,7 @@ describe("Tenant Scoping for Workspaces, Trash, and Notifications (IMP-060)", ()
           deletedAt: { not: null },
           canvas: { userId: ownerUserId, deletedAt: null },
         },
-        orderBy: { deletedAt: "desc" },
+        orderBy: [{ deletedAt: "desc" }, { id: "asc" }],
         take: 20,
         skip: 0,
         select: expect.any(Object),
