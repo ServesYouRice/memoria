@@ -1,6 +1,8 @@
 import { type NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
+import { presentsCurrentShareToken } from "@/lib/collaboration/transport-policy";
 import { prisma } from "@/lib/db";
+import { SHARE_TOKEN_PARAM } from "@/lib/embeds/assets";
 import { z } from "zod";
 
 import { withApiHandler } from "@/lib/api/route-handler";
@@ -36,6 +38,7 @@ async function getCommentWithAccess(
   commentId: string,
   itemId: string,
   userId: string,
+  shareToken: string | null = null,
 ) {
   const comment = await prisma.comment.findUnique({
     where: { id: commentId },
@@ -49,6 +52,7 @@ async function getCommentWithAccess(
             select: {
               userId: true,
               isPublic: true,
+              shareToken: true,
               deletedAt: true,
               shares: { select: { recipientId: true, role: true } },
             },
@@ -82,7 +86,11 @@ async function getCommentWithAccess(
     (entry) => entry.recipientId === userId,
   );
 
-  if (!isOwner && !share && !comment.item.canvas.isPublic) {
+  if (
+    !isOwner &&
+    !share &&
+    !presentsCurrentShareToken(comment.item.canvas, shareToken)
+  ) {
     throw forbiddenError();
   }
 
@@ -112,7 +120,7 @@ function toCommentDto(comment: CommentWithAccess) {
 }
 
 export const GET = withApiHandler(
-  async (_req: NextRequest, { params }: RouteContext) => {
+  async (req: NextRequest, { params }: RouteContext) => {
     const session = await auth();
     if (!session?.user?.id) {
       throw unauthorizedError();
@@ -124,6 +132,7 @@ export const GET = withApiHandler(
       commentId,
       itemId,
       session.user.id,
+      new URL(req.url).searchParams.get(SHARE_TOKEN_PARAM),
     );
 
     return NextResponse.json(toCommentDto(comment));

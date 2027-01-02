@@ -15,6 +15,8 @@ import {
 } from "@/lib/errors";
 import { errorResponse } from "@/lib/errors";
 import { ActivityType, logActivity } from "@/lib/activity";
+import { presentsCurrentShareToken } from "@/lib/collaboration/transport-policy";
+import { SHARE_TOKEN_PARAM } from "@/lib/embeds/assets";
 
 interface RouteContext {
   params: Promise<{ itemId: string }>;
@@ -142,7 +144,8 @@ export async function POST(request: NextRequest, { params }: RouteContext) {
 /**
  * GET /api/v1/items/[itemId]/comments
  * List all comments for a canvas item with pagination
- * Query params: limit (default 50, max 100), offset (default 0)
+ * Query params: limit (default 50, max 100), offset (default 0), and share
+ * (the token of the canvas's public link, for readers without a share)
  */
 export async function GET(request: NextRequest, { params }: RouteContext) {
   try {
@@ -175,15 +178,20 @@ export async function GET(request: NextRequest, { params }: RouteContext) {
       throw new NotFoundError("Canvas item not found");
     }
 
-    // Check if user has access (owner, shared, or public)
+    // Check if user has access (owner, shared, or holding the public link).
+    // The link's token is asked for, not only whether the canvas is public:
+    // whoever holds a link that was changed since must not read on.
     const isOwner = session?.user?.id && item.canvas.userId === session.user.id;
     const hasShare = Boolean(
       session?.user?.id &&
       item.canvas.shares.some((share) => share.recipientId === session.user.id),
     );
-    const isPublic = item.canvas.isPublic;
+    const hasPublicLink = presentsCurrentShareToken(
+      item.canvas,
+      searchParams.get(SHARE_TOKEN_PARAM),
+    );
 
-    if (!isOwner && !hasShare && !isPublic) {
+    if (!isOwner && !hasShare && !hasPublicLink) {
       if (!session?.user?.id)
         throw new UnauthorizedError("You must be logged in to view this item");
       throw new ForbiddenError("You do not have permission to view this item");

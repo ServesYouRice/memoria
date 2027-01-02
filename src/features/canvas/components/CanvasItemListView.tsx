@@ -170,6 +170,8 @@ export interface CanvasItemListViewProps {
   onCreateItem?: () => void;
   /** Labels the region, e.g. the canvas name. */
   canvasName?: string;
+  /** Opens uploads for viewers of a public link or embed. */
+  uploadAccess?: string;
   /** Search annotates matches but never removes context rows. */
   searchQuery?: string;
   searchMatchIds?: ReadonlySet<string>;
@@ -190,6 +192,7 @@ export function CanvasItemListView({
   onDeleteItem,
   onCreateItem,
   canvasName,
+  uploadAccess,
   searchQuery = "",
   searchMatchIds,
   totalItems = items.length,
@@ -441,7 +444,9 @@ export function CanvasItemListView({
                     <Button
                       size="small"
                       component="a"
-                      href={pdfFileUrl(item.content.assetId)}
+                      href={pdfFileUrl(item.content.assetId, {
+                        access: uploadAccess,
+                      })}
                       target="_blank"
                       rel="noopener noreferrer"
                     >

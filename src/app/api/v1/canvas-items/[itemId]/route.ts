@@ -77,14 +77,16 @@ export async function PATCH(request: NextRequest, { params }: RouteContext) {
     // Validate input
     const data = updateCanvasItemSchema.parse(body);
 
-    // Verify user has EDIT permission
-    await requireItemAccess(itemId, userId, email, "EDIT");
-
+    // Read before the access check: the write below is held to this canvas,
+    // so a move between the two cannot widen what the caller may change.
     const itemScope = await prisma.canvasItem.findUnique({
       where: { id: itemId },
       // IMP-138: the canvas name goes into the activity line.
       select: { canvasId: true, canvas: { select: { name: true } } },
     });
+
+    // Verify user has EDIT permission
+    await requireItemAccess(itemId, userId, email, "EDIT");
     if (!itemScope) throw new NotFoundError("Item not found");
     const updatedItem = await prisma.$transaction(async (tx) => {
       await lockCanvasForMutation(tx, itemScope.canvasId);
@@ -92,7 +94,13 @@ export async function PATCH(request: NextRequest, { params }: RouteContext) {
         where: { id: itemId },
         select: { version: true, deletedAt: true, type: true, canvasId: true },
       });
-      if (!currentItem || currentItem.deletedAt)
+      // Moved to another canvas since the access check: like any item the
+      // caller cannot see.
+      if (
+        !currentItem ||
+        currentItem.deletedAt ||
+        currentItem.canvasId !== itemScope.canvasId
+      )
         throw new NotFoundError("Item not found");
       requirePollsEnabled(currentItem.type);
       const validatedContent =
@@ -100,7 +108,12 @@ export async function PATCH(request: NextRequest, { params }: RouteContext) {
           ? parseCanvasItemContent(currentItem.type, data.content)
           : undefined;
       const updateResult = await tx.canvasItem.updateMany({
-        where: { id: itemId, version: data.version, deletedAt: null },
+        where: {
+          id: itemId,
+          canvasId: itemScope.canvasId,
+          version: data.version,
+          deletedAt: null,
+        },
         data: {
           ...(data.positionX !== undefined && { positionX: data.positionX }),
           ...(data.positionY !== undefined && { positionY: data.positionY }),
@@ -166,14 +179,16 @@ export async function DELETE(request: NextRequest, { params }: RouteContext) {
     // Validate input (requires version for optimistic locking)
     const data = deleteCanvasItemSchema.parse(body);
 
-    // Verify user has EDIT permission
-    await requireItemAccess(itemId, userId, email, "EDIT");
-
+    // Read before the access check: the write below is held to this canvas,
+    // so a move between the two cannot widen what the caller may change.
     const itemScope = await prisma.canvasItem.findUnique({
       where: { id: itemId },
       // IMP-138: the canvas name goes into the activity line.
       select: { canvasId: true, canvas: { select: { name: true } } },
     });
+
+    // Verify user has EDIT permission
+    await requireItemAccess(itemId, userId, email, "EDIT");
     if (!itemScope) throw new NotFoundError("Item not found");
     const deletedItem = await prisma.$transaction(async (tx) => {
       await lockCanvasForMutation(tx, itemScope.canvasId);
@@ -181,10 +196,21 @@ export async function DELETE(request: NextRequest, { params }: RouteContext) {
         where: { id: itemId },
         select: { version: true, deletedAt: true, canvasId: true },
       });
-      if (!currentItem || currentItem.deletedAt)
+      // Moved to another canvas since the access check: like any item the
+      // caller cannot see.
+      if (
+        !currentItem ||
+        currentItem.deletedAt ||
+        currentItem.canvasId !== itemScope.canvasId
+      )
         throw new NotFoundError("Item not found");
       const deleteResult = await tx.canvasItem.updateMany({
-        where: { id: itemId, version: data.version, deletedAt: null },
+        where: {
+          id: itemId,
+          canvasId: itemScope.canvasId,
+          version: data.version,
+          deletedAt: null,
+        },
         data: {
           deletedAt: new Date(),
           deletedById: userId,

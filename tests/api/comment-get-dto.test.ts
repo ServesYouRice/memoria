@@ -64,7 +64,7 @@ function fixture(options: {
 
 function call() {
   const req = new Request(
-    `http://localhost/api/v1/items/${itemId}/comments/${commentId}`,
+    `http://localhost/api/v1/items/${itemId}/comments/${commentId}?share=share-token-secret`,
   ) as unknown as NextRequest;
   return GET(req, { params: Promise.resolve({ itemId, commentId }) });
 }

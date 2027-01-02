@@ -70,10 +70,17 @@ export function isPdfContentShape(value: unknown): value is PdfContent {
 /** Where the file is read: the authorized upload route of its canvas. */
 export function pdfFileUrl(
   assetId: string,
-  options: { download?: boolean } = {},
+  options: {
+    download?: boolean;
+    /** The query of a public link or embed, for viewers without a session. */
+    access?: string;
+  } = {},
 ): string {
   const path = `/api/v1/uploads/${encodeURIComponent(assetId)}`;
-  return options.download ? `${path}?download=1` : path;
+  const query = [options.download && "download=1", options.access]
+    .filter(Boolean)
+    .join("&");
+  return query ? `${path}?${query}` : path;
 }
 
 function megabytes(bytes: number) {

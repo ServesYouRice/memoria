@@ -10,7 +10,7 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { prisma } from "@/lib/db";
-import { withEmbedAssetTokens } from "@/lib/embeds/assets";
+import { embedUploadAccess, withUploadAccess } from "@/lib/embeds/assets";
 import { withSignedImageProxyUrls } from "@/lib/images/signed-proxy";
 import { resolveEmbedToken } from "@/lib/embeds/service";
 import type { CanvasItem } from "@/types/canvas";
@@ -67,6 +67,7 @@ export default async function EmbedPage({ params }: EmbedPageProps) {
     },
   });
 
+  const uploadAccess = embedUploadAccess(token);
   return (
     <EmbedViewer
       name={canvas.name}
@@ -74,8 +75,9 @@ export default async function EmbedPage({ params }: EmbedPageProps) {
       panX={canvas.panX}
       panY={canvas.panY}
       items={withSignedImageProxyUrls(
-        withEmbedAssetTokens(items as unknown as CanvasItem[], token),
+        withUploadAccess(items as unknown as CanvasItem[], uploadAccess),
       )}
+      uploadAccess={uploadAccess}
     />
   );
 }

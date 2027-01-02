@@ -30,6 +30,7 @@ import {
 } from "@/features/canvas/components/ReadonlyCanvasItemLayer";
 import { CanvasAccessiblePanel } from "@/features/canvas/components/CanvasAccessiblePanel";
 import { NO_CANVAS_CAPABILITIES } from "@/types/canvas";
+import { shareUploadAccess } from "@/lib/embeds/assets";
 import {
   publicCanvasShareResponseSchema,
   type PublicCanvasShareResponse,
@@ -365,6 +366,7 @@ export default function SharePage({ params }: SharePageProps) {
       <CanvasAccessiblePanel
         items={items}
         capabilities={NO_CANVAS_CAPABILITIES}
+        uploadAccess={shareUploadAccess(token)}
         canvasName={canvas?.name || "Shared canvas"}
       />
 
