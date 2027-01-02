@@ -751,6 +751,17 @@ export function useAccessibleCanvasItems(canvasId: string, enabled = true) {
  */
 type WriteRoute = "document" | "http";
 const writeRoutes = new WeakMap<object, WriteRoute>();
+const serverCreates = new WeakSet<object>();
+
+/**
+ * Marks a new item that only the server can finish, such as a pasted picture
+ * that gets its own copy of the file: it goes over HTTP even while the
+ * document is open.
+ */
+export function createOnServer<T extends CreateCanvasItemInput>(input: T): T {
+  serverCreates.add(input);
+  return input;
+}
 
 function chooseWriteRoute(
   variables: object,
@@ -759,6 +770,7 @@ function chooseWriteRoute(
 ): WriteRoute {
   const route: WriteRoute =
     session?.acceptsWrites &&
+    !serverCreates.has(variables) &&
     ("itemId" in target
       ? session.hasItem(target.itemId)
       : target.canvasId === session.canvasId)

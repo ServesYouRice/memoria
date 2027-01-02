@@ -1,4 +1,4 @@
-import { ItemType } from "@/generated/prisma/client";
+import { ItemType } from "@/generated/prisma/enums";
 
 const UPLOAD_URL = /^\/api\/v1\/uploads\/(c[a-z0-9]{20,})$/i;
 

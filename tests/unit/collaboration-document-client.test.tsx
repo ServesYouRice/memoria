@@ -9,6 +9,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { renderHook, act } from "@testing-library/react";
 import {
   canvasItemKeys,
+  createOnServer,
   useCreateCanvasItem,
   useDeleteCanvasItem,
   useUpdateCanvasItem,
@@ -219,6 +220,24 @@ const createInput = {
 describe("item mutations with an open document", () => {
   afterEach(() => {
     vi.restoreAllMocks();
+  });
+
+  it("sends a create that only the server can finish over HTTP", async () => {
+    const fake = fakeSession({ writable: true, items: [] });
+    const { wrapper } = setup(fake.session);
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      new Response(JSON.stringify({ id: "cserveritem0000000000001" }), {
+        status: 201,
+      }),
+    );
+    const create = renderHook(() => useCreateCanvasItem(), { wrapper });
+    await act(async () => {
+      await create.result.current.mutateAsync(
+        createOnServer({ ...createInput }),
+      );
+    });
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    expect(fake.created).toHaveLength(0);
   });
 
   it("writes through a writable document without calling the HTTP API", async () => {

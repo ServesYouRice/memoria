@@ -14,6 +14,7 @@ import { useSession } from "@/lib/auth-client";
 import { useSearchParams } from "next/navigation";
 import {
   useDeleteCanvasItem,
+  createOnServer,
   useCreateCanvasItem,
   useUpdateCanvasItem,
   canvasItemKeys,
@@ -96,6 +97,7 @@ import { HomeBoardSuggestions, isInboxBoardName } from "./HomeBoardSuggestions";
 
 import { useGesture } from "@use-gesture/react";
 import type Konva from "konva";
+import { itemUploadId } from "@/lib/uploads/item-upload";
 import { toast } from "sonner";
 import { isPollChangedMessage } from "@/lib/polls/shared";
 import { pollKeys } from "@/features/canvas/hooks/use-poll-results";
@@ -741,6 +743,7 @@ function CanvasBoardContent({ canvasId }: CanvasBoardProps) {
       if (selectedItem) {
         const copyData = {
           memoriaClipboard: 1,
+          canvasId,
           type: selectedItem.type,
           content: selectedItem.content,
           width: selectedItem.width,
@@ -834,7 +837,7 @@ function CanvasBoardContent({ canvasId }: CanvasBoardProps) {
             const positionX = pointer ? targetPoint.x + 20 : 120;
             const positionY = pointer ? targetPoint.y + 20 : 120;
 
-            await createItem({
+            const pasted = {
               canvasId,
               type: parsed.type as ItemType,
               positionX,
@@ -844,7 +847,27 @@ function CanvasBoardContent({ canvasId }: CanvasBoardProps) {
               zIndex: nextZIndex,
               content: parsed.content as CanvasItem["content"],
               tags: [],
-            });
+            };
+            // A picture or PDF from another canvas gets a file of its own
+            // here, which only the server can make.
+            const needsOwnFile =
+              itemUploadId(pasted.type, pasted.content) !== null &&
+              !("canvasId" in parsed && parsed.canvasId === canvasId);
+            if (!needsOwnFile) {
+              await createItem(pasted);
+              return;
+            }
+            try {
+              await createItem(createOnServer(pasted));
+            } catch (error) {
+              toast.error(
+                !navigator.onLine
+                  ? "Connect to the internet to paste this file."
+                  : error instanceof Error
+                    ? error.message
+                    : "Clipboard content could not be pasted",
+              );
+            }
             return;
           }
         }
@@ -1723,6 +1746,7 @@ function CanvasBoardContent({ canvasId }: CanvasBoardProps) {
     if (!selectedItem) return;
     const copyData = {
       memoriaClipboard: 1,
+      canvasId,
       type: selectedItem.type,
       content: selectedItem.content,
       width: selectedItem.width,

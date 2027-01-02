@@ -74,6 +74,9 @@ async function uploadFromOtherCanvas(
     tx,
   );
   if (access === "NONE") return null;
+  // The copy is charged to the reader: the quota row comes before the file, as
+  // everywhere else that takes both.
+  await lockUploadQuotas(tx, [reader.userId]);
   const locked = await tx.$queryRaw<unknown[]>`
     SELECT "id" FROM "UploadAsset"
     WHERE "id" = ${uploadId} AND "status" = 'ACTIVE' FOR SHARE
@@ -107,7 +110,6 @@ export async function POST(request: NextRequest) {
           { ...data, content: validatedContent },
           { userId, email },
         );
-        if (source) await lockUploadQuotas(tx, [userId]);
         await lockCanvasForMutation(tx, data.canvasId);
         await assertCanvasItemCapacity(tx, data.canvasId);
         const content = source

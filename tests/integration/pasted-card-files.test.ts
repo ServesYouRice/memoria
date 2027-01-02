@@ -177,4 +177,24 @@ describe("a card pasted from another canvas", () => {
       0,
     );
   });
+
+  it("waits for an account deletion that holds the quota and then takes the file", async () => {
+    const { user, to, upload } = await seed();
+    const source = await upload("image/png");
+    await prisma.uploadQuota.create({
+      data: { userId: user.id, assetCount: 1, totalBytes: 7n },
+    });
+    session.user = user;
+    let pasting: Promise<Response> | undefined;
+    await prisma.$transaction(
+      async (tx) => {
+        await tx.$queryRaw`SELECT 1 FROM "UploadQuota" WHERE "userId" = ${user.id} FOR UPDATE`;
+        pasting = paste(to.id, "IMAGE", cards.IMAGE.content(source.id));
+        await new Promise((resolve) => setTimeout(resolve, 700));
+        await tx.$queryRaw`SELECT 1 FROM "UploadAsset" WHERE "id" = ${source.id} FOR UPDATE`;
+      },
+      { timeout: 10_000 },
+    );
+    expect((await pasting!).status).toBe(201);
+  });
 });
