@@ -139,21 +139,35 @@ export const PATCH = withApiHandler(
       }
     }
 
-    // Update canvas
-    const updatedCanvas = await prisma.canvas.update({
-      where: { id: canvasId, deletedAt: null },
-      data: {
-        ...canvasFields,
-        ...(defaultViewport || {}),
-      },
-    });
+    const changesCanvas = Object.values(canvasFields).some(
+      (value) => value !== undefined,
+    );
+    if (defaultViewport && !changesCanvas) {
+      // Panning and zooming is not an edit: a raw write leaves `updatedAt`,
+      // which Prisma would move, so "newest edit first" keeps its order.
+      await prisma.$executeRaw`
+        UPDATE "Canvas" SET "zoomLevel" = ${defaultViewport.zoomLevel},
+          "panX" = ${defaultViewport.panX}, "panY" = ${defaultViewport.panY}
+        WHERE "id" = ${canvasId} AND "deletedAt" IS NULL
+      `;
+    }
+    const updatedCanvas =
+      defaultViewport && !changesCanvas
+        ? await prisma.canvas.findUnique({
+            where: { id: canvasId, deletedAt: null },
+          })
+        : await prisma.canvas.update({
+            where: { id: canvasId, deletedAt: null },
+            data: { ...canvasFields, ...(defaultViewport || {}) },
+          });
+    if (!updatedCanvas) throw new NotFoundError("Canvas not found");
 
     // Invalidate cache
     await invalidateCanvasCache(canvasId);
 
     // Saving the viewport (after every pan or zoom) is not an edit anyone
     // needs in the activity feed; renames and workspace moves are.
-    if (Object.values(canvasFields).some((value) => value !== undefined)) {
+    if (changesCanvas) {
       await logActivity({
         userId,
         type: ActivityType.CANVAS_UPDATED,
