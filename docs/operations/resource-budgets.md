@@ -81,6 +81,38 @@ stack on the same machine), production image. Frames land on 16.7 ms steps,
 so 50 ms is three frames and 67 ms is four; zoom gets four because every
 wheel step rescales and redraws the board.
 
+Measured again on 2027-01-02 in a cloud container (4 shared processors of an
+Intel Xeon at 2.10 GHz, 16 GB of memory, no graphics card, Chromium 159, the
+whole stack on the same machine). "Before" is `main` at `ad9bf5b`, "after" has
+the zoom fix below:
+
+| Measure | Budget | Before, runs 1 / 2 / 3 | After, runs 1 / 2 / 3 |
+| --- | ---: | ---: | ---: |
+| Open | 6,000 ms | 2,405 / 1,936 / 2,257 ms | 2,153 / 1,822 / 1,720 ms |
+| Pan, 95th percentile frame | 50 ms | 50 / 50 / 50 ms | 50 / 50 / 33.4 ms |
+| Pan, long frames | 10% | 4.9 / 4.8 / 5.0% | 1.2 / 3.9 / 2.9% |
+| Zoom, 95th percentile frame | 67 ms | **150 / 133.4 / 116.6 ms** | 66.6 / **83.3** / 66.6 ms |
+| Zoom, long frames | 10% | **57.8 / 61.0 / 44.5%** | **10.1** / 9.8 / 8.3% |
+| Drag a note, 95th percentile frame | 50 ms | 33.3 / 33.4 / 16.8 ms | 33.2 / 16.8 / 33.4 ms |
+| Drag a note, long frames | 10% | 0.8 / 3.1 / 0.8% | 0.9 / 0.8 / 2.3% |
+
+Bold is over budget: before, all three runs failed on zoom; after, one of three
+passes and two miss narrowly. One run takes about 70 seconds once the image is
+built; the build takes about 4 minutes. The version of 2026-11-12 (`6a67ce4`),
+run on this same machine, passes three times out of three (zoom 50 ms, at most
+6.5% long frames), so what is left is in the code, not the machine. Turning off
+the toolbars' blur or the zoom animation did not bring it back.
+
+These runs used the browser already on the machine and an image built
+beforehand without the `apk upgrade` step (its package server was out of
+reach), so `pnpm test:perf` ran rather than the whole `pnpm gate perf`.
+
+The cause of most of the zoom time: since 2026-11-25 a wheel zoom writes the
+zoom level to the canvas store on every frame, and the board, its add bar and
+its drawing tools listened to the whole store, so all of them were rendered
+again each time. They now listen only to the values they use
+(`tests/unit/canvas-zoom-renders.test.tsx`).
+
 The first run found, and IMP-103 fixed:
 
 - Pan, 95th percentile 66.8 ms: every pointer move re-rendered the whole

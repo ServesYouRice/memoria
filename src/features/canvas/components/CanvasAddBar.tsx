@@ -29,6 +29,7 @@ import {
   MoreHoriz as MoreIcon,
   PictureAsPdfOutlined as PdfIcon,
 } from "@mui/icons-material";
+import { useShallow } from "zustand/react/shallow";
 import { useCanvasStore, type CanvasTool } from "@/stores/canvasStore";
 import { appColor, motion, TOUCH_TARGET } from "@/lib/theme";
 
@@ -125,7 +126,12 @@ export function CanvasAddBar({
   onAddTable,
   onAddPdf,
 }: CanvasAddBarProps) {
-  const { activeTool, setActiveTool } = useCanvasStore();
+  const { activeTool, setActiveTool } = useCanvasStore(
+    useShallow((state) => ({
+      activeTool: state.activeTool,
+      setActiveTool: state.setActiveTool,
+    })),
+  );
   // Narrower than the full bar (IMP-166), five tools show and the rest sit
   // under "More".
   const compact = useMediaQuery(ADD_BAR_COMPACT_QUERY, { noSsr: true });

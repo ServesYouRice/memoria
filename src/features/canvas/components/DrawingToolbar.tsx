@@ -12,6 +12,7 @@ import {
   Tooltip,
 } from "@mui/material";
 import { Create, Brush, Gesture } from "@mui/icons-material";
+import { useShallow } from "zustand/react/shallow";
 import { useCanvasStore } from "@/stores/canvasStore";
 import { useCanvasPalette } from "@/features/canvas/lib/canvas-palette";
 import { appColor, motion } from "@/lib/theme";
@@ -28,7 +29,12 @@ const INK_SWATCHES = [
 ] as const;
 
 export const DrawingToolbar: React.FC = () => {
-  const { drawingState, setDrawingState } = useCanvasStore();
+  const { drawingState, setDrawingState } = useCanvasStore(
+    useShallow((state) => ({
+      drawingState: state.drawingState,
+      setDrawingState: state.setDrawingState,
+    })),
+  );
   const palette = useCanvasPalette();
   const { toolType, strokeWidth, color } = drawingState;
   const isDark = palette.ink === "#e2e8f0";

@@ -1,5 +1,6 @@
 import { useState, useRef, useCallback } from "react";
 import type Konva from "konva";
+import { useShallow } from "zustand/react/shallow";
 import { useCanvasStore } from "@/stores/canvasStore";
 import { ItemType, type CanvasItem, type DrawingPath } from "@/types/canvas";
 import { drawnArrow } from "@/features/canvas/lib/arrow-attachment";
@@ -25,7 +26,12 @@ export function useDrawingInteraction({
   canCreateItems,
   items = NO_ITEMS,
 }: UseDrawingInteractionProps) {
-  const { activeTool: storedTool, drawingState } = useCanvasStore();
+  const { activeTool: storedTool, drawingState } = useCanvasStore(
+    useShallow((state) => ({
+      activeTool: state.activeTool,
+      drawingState: state.drawingState,
+    })),
+  );
   // The persisted tool may come from a canvas this user could edit.
   const activeTool = canCreateItems ? storedTool : "select";
   const { mutate: createItem } = useCreateCanvasItem();
