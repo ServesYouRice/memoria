@@ -87,6 +87,31 @@ afterEach(() => {
 });
 
 describe("HomeBoardSuggestions", () => {
+  it("says so when other people can see the suggested canvas", async () => {
+    fetchMock.mockImplementation(async () =>
+      json({
+        suggestions: [
+          {
+            itemId: "item-1",
+            boardId: "c-rome",
+            boardName: "Rome trip",
+            shared: true,
+            confidence: 0.9,
+            reasons: [],
+          },
+        ],
+        recentlyFiled: [],
+      }),
+    );
+    renderInbox();
+    expect(await screen.findByText(/others can see it/)).toBeTruthy();
+    expect(
+      screen.getByRole("button", {
+        name: "Accept: move to Rome trip (other people can see it)",
+      }),
+    ).toBeTruthy();
+  });
+
   it("only runs on an Inbox board", () => {
     expect(isInboxBoardName(" inbox ")).toBe(true);
     expect(isInboxBoardName("Rome trip")).toBe(false);

@@ -406,6 +406,22 @@ export async function enqueueUploadDeletion(
 }
 
 /**
+ * The page picture and PDF kept for a saved link (IMP-110) go with the link
+ * when it moves to another canvas. Call it in the move's own transaction:
+ * removing a canvas deletes every upload that still belongs to it.
+ */
+export async function moveItemUploads(
+  tx: Tx,
+  itemId: string,
+  canvasId: string,
+) {
+  await tx.uploadAsset.updateMany({
+    where: { sourceItemId: itemId, canvasId: { not: canvasId } },
+    data: { canvasId },
+  });
+}
+
+/**
  * Queue deletion of every upload on a canvas, in the transaction that
  * hard-deletes it. UploadAsset.canvasId cascades, so each charged asset's
  * quota is released here, per uploader (collaborators upload to canvases

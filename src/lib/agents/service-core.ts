@@ -25,6 +25,7 @@ import {
 import { parseCanvasItemContent } from "@/lib/validation/canvas-item";
 import { ItemType } from "@/types/canvas";
 import { lockCanvasForMutation } from "@/lib/canvas/mutation-lock";
+import { moveItemUploads } from "@/lib/uploads/lifecycle";
 import { purgeCanvas } from "@/lib/canvas/purge-canvas";
 import {
   LinkEndpointError,
@@ -1646,6 +1647,7 @@ async function applyRevertOperation(
         updatedById: userId,
       },
     });
+    await moveItemUploads(tx, reverted.id, snapshot.canvasId);
     if (existing.canvasId !== snapshot.canvasId) {
       await recordCanvasItemEvent(tx, {
         canvasId: existing.canvasId,
