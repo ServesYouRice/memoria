@@ -14,7 +14,10 @@ import { getCredentialPasswordHash } from "@/lib/auth/credentials";
 import { requireAuth } from "@/lib/api/auth";
 import { errorResponse, BadRequestError } from "@/lib/errors";
 import { createLogger } from "@/lib/logger";
-import { enqueueUploadDeletion } from "@/lib/uploads/lifecycle";
+import {
+  enqueueUploadDeletion,
+  lockUploadQuotas,
+} from "@/lib/uploads/lifecycle";
 import {
   enqueueExportFileDeletion,
   exportFileDeletion,
@@ -101,7 +104,20 @@ export async function DELETE(request: NextRequest) {
 
     // Use transaction for atomic deletion
     await prisma.$transaction(async (tx) => {
-      // The canvases first, as a job that installs a preview locks them: no
+      // The quota of everyone whose uploads are released or moved below, before
+      // any canvas: an upload takes them in that order.
+      const quotas = await tx.$queryRaw<
+        Array<{ uploader: string; owner: string }>
+      >`
+        SELECT DISTINCT asset."userId" AS "uploader", canvas."userId" AS "owner"
+        FROM "UploadAsset" asset JOIN "Canvas" canvas ON canvas."id" = asset."canvasId"
+        WHERE asset."userId" = ${userId} OR canvas."userId" = ${userId}
+      `;
+      await lockUploadQuotas(tx, [
+        userId,
+        ...quotas.flatMap((row) => [row.uploader, row.owner]),
+      ]);
+      // The canvases next, as a job that installs a preview locks them: no
       // preview lands after its canvas is read, and neither waits for the other.
       await tx.$queryRaw`
         SELECT "id" FROM "Canvas" WHERE "userId" = ${userId} ORDER BY "id" FOR UPDATE

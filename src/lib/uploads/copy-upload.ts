@@ -1,12 +1,18 @@
 import { z } from "zod";
 import {
   UploadAssetStatus,
+  type Prisma,
   type PrismaClient,
+  type UploadAsset,
 } from "@/generated/prisma/client";
+import { newItemId } from "@/lib/canvas-formats/import-canvas";
+import { enqueueOutboxJob } from "@/lib/outbox/enqueue";
 import type { OutboxHandler } from "@/lib/outbox/types";
+import { LAUNCH_LIMITS } from "@/lib/policy/launch-limits";
 import {
   UploadNotPendingError,
   activateUploadAsset,
+  chargeUploadQuota,
   compensateWrittenUpload,
   failUploadReservation,
 } from "./lifecycle";
@@ -16,8 +22,8 @@ import {
 } from "./private-storage";
 
 /**
- * IMP-098 — copies a stored picture into the PENDING upload a duplicated
- * canvas made for it, then makes that upload ACTIVE. Safe to run twice: a
+ * IMP-098 — copies a stored file into the PENDING upload that
+ * `reserveUploadCopy` made for it, then makes that upload ACTIVE. Safe to run twice: a
  * target that is no longer PENDING is done (or gone), and writing the same
  * bytes to the same key again changes nothing.
  */
@@ -30,6 +36,50 @@ const payloadSchema = z
     targetAssetId: z.string().min(1),
   })
   .strict();
+
+/** A fresh key beside the original, keeping its extension. */
+function copyStorageKey(userId: string, sourceKey: string) {
+  const owner = userId.replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 64) || "user";
+  const extension = /\.[a-z0-9]{1,8}$/i.exec(sourceKey)?.[0] ?? "";
+  return `uploads/${owner}/copy-${Date.now()}-${newItemId()}${extension}`;
+}
+
+/**
+ * Gives a canvas its own upload of a file, charged to `userId`, and queues the
+ * job that copies the stored bytes. Returns the new upload's id; it opens once
+ * the job has run.
+ */
+export async function reserveUploadCopy(
+  tx: Prisma.TransactionClient,
+  source: UploadAsset,
+  target: { userId: string; canvasId: string },
+) {
+  await chargeUploadQuota(tx, {
+    userId: target.userId,
+    size: source.size,
+    maxFiles: LAUNCH_LIMITS.uploadsPerUser,
+    maxBytes: LAUNCH_LIMITS.uploadBytesPerUser,
+  });
+  const copy = await tx.uploadAsset.create({
+    data: {
+      ...target,
+      storageKey: copyStorageKey(target.userId, source.storageKey),
+      storageMode: source.storageMode,
+      filename: source.filename,
+      mimeType: source.mimeType,
+      size: source.size,
+      status: UploadAssetStatus.PENDING,
+    },
+    select: { id: true },
+  });
+  await enqueueOutboxJob(tx, {
+    type: UPLOAD_COPY_JOB,
+    payload: { sourceAssetId: source.id, targetAssetId: copy.id },
+    dedupeKey: `${UPLOAD_COPY_JOB}:${copy.id}`,
+    maxAttempts: 5,
+  });
+  return copy.id;
+}
 
 async function readAll(stream: ReadableStream<Uint8Array>) {
   const chunks: Uint8Array[] = [];

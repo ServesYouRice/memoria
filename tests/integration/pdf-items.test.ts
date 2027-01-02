@@ -12,7 +12,8 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
 const authState = vi.hoisted(() => ({ userId: "", email: "" }));
-vi.mock("@/lib/api/auth", () => ({
+vi.mock("@/lib/api/auth", async (importOriginal) => ({
+  ...(await importOriginal<typeof ApiAuth>()),
   requireAuth: async () => ({ ...authState }),
   requireCanvasAccess: async () => "OWNER",
 }));
@@ -34,6 +35,7 @@ import { pdfReadDedupeKey } from "@/lib/pdf/pdf-items";
 import { createTrashRetentionHandler } from "@/lib/retention/outbox-handler";
 import { LAUNCH_LIMITS } from "@/lib/policy/launch-limits";
 import type { OutboxJob } from "@/generated/prisma/client";
+import type * as ApiAuth from "@/lib/api/auth";
 import { pdfBytes } from "../helpers/pdf-fixtures";
 
 let uploadDir: string;

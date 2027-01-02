@@ -141,12 +141,12 @@ export function createTrashRetentionHandler(
     );
     // Pictures whose last card just went, or went earlier while a saved
     // version still showed it.
-    const picturesRemain = await releaseUnusedPictures(prisma, {
+    const pictures = await releaseUnusedPictures(prisma, {
       uploadedBefore: cutoff,
       deadlineAt: retentionDeadline(context),
       signal: context?.signal,
     });
-    if (remains || canvasesRemain || capturesRemain || picturesRemain) {
+    if (remains || canvasesRemain || capturesRemain || pictures.more) {
       await enqueueContinuation(prisma, job);
     }
   };

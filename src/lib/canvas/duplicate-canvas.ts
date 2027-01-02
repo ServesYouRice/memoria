@@ -8,12 +8,12 @@ import { lockCanvasForMutation } from "@/lib/canvas/mutation-lock";
 import { readCurrentCanvasDocument } from "@/lib/collaboration/sync/store";
 import { readAllItemStates } from "@/lib/collaboration/sync/document-items";
 import { recordCanvasItemEventsBatch } from "@/lib/collaboration/committed-events";
-import { UPLOAD_COPY_JOB } from "@/lib/uploads/copy-upload";
+import { reserveUploadCopy } from "@/lib/uploads/copy-upload";
+import { itemUploadId, withItemUpload } from "@/lib/uploads/item-upload";
 import { assertCanvasCapacity } from "@/lib/policy/capacity";
 import { LAUNCH_LIMITS } from "@/lib/policy/launch-limits";
 import { parseCanvasItemContent } from "@/lib/validation/canvas-item";
-import { chargeUploadQuota } from "@/lib/uploads/lifecycle";
-import { enqueueOutboxJob } from "@/lib/outbox/enqueue";
+import { lockUploadQuotas } from "@/lib/uploads/lifecycle";
 import { newItemId } from "@/lib/canvas-formats/import-canvas";
 import { NotFoundError, ValidationError } from "@/lib/errors";
 import { enqueuePdfReads } from "@/lib/pdf/pdf-items";
@@ -28,26 +28,8 @@ import { enqueuePdfReads } from "@/lib/pdf/pdf-items";
  * the same way, and their text is read again for the copy.
  */
 
-const UPLOAD_URL = /^\/api\/v1\/uploads\/(c[a-z0-9]{20,})$/i;
-
 export function copyName(name: string) {
   return `Copy of ${name}`.slice(0, 255);
-}
-
-function uploadIdOf(url: unknown) {
-  return typeof url === "string" ? (UPLOAD_URL.exec(url)?.[1] ?? null) : null;
-}
-
-function pdfAssetIdOf(content: unknown) {
-  const assetId = (content as { assetId?: unknown } | null)?.assetId;
-  return typeof assetId === "string" ? assetId : null;
-}
-
-/** A fresh key beside the original, keeping its extension. */
-function copyStorageKey(userId: string, sourceKey: string) {
-  const owner = userId.replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 64) || "user";
-  const extension = /\.[a-z0-9]{1,8}$/i.exec(sourceKey)?.[0] ?? "";
-  return `uploads/${owner}/copy-${Date.now()}-${newItemId()}${extension}`;
 }
 
 export async function duplicateCanvas(
@@ -56,6 +38,7 @@ export async function duplicateCanvas(
 ) {
   return prisma.$transaction(
     async (tx) => {
+      await lockUploadQuotas(tx, [input.userId]);
       await lockCanvasForMutation(tx, input.canvasId);
       const source = await tx.canvas.findFirst({
         where: {
@@ -109,12 +92,7 @@ export async function duplicateCanvas(
       // the copy.
       const pictureIds = new Set<string>();
       for (const state of states) {
-        const id =
-          state.type === ItemType.IMAGE
-            ? uploadIdOf((state.content as { url?: unknown })?.url)
-            : state.type === ItemType.PDF
-              ? pdfAssetIdOf(state.content)
-              : null;
+        const id = itemUploadId(state.type, state.content);
         if (id) pictureIds.add(id);
       }
       const assets = pictureIds.size
@@ -129,32 +107,13 @@ export async function duplicateCanvas(
         : [];
       const copiedAsset = new Map<string, string>();
       for (const asset of assets) {
-        await chargeUploadQuota(tx, {
-          userId: input.userId,
-          size: asset.size,
-          maxFiles: LAUNCH_LIMITS.uploadsPerUser,
-          maxBytes: LAUNCH_LIMITS.uploadBytesPerUser,
-        });
-        const target = await tx.uploadAsset.create({
-          data: {
+        copiedAsset.set(
+          asset.id,
+          await reserveUploadCopy(tx, asset, {
             userId: input.userId,
             canvasId: copy.id,
-            storageKey: copyStorageKey(input.userId, asset.storageKey),
-            storageMode: asset.storageMode,
-            filename: asset.filename,
-            mimeType: asset.mimeType,
-            size: asset.size,
-            status: UploadAssetStatus.PENDING,
-          },
-          select: { id: true },
-        });
-        copiedAsset.set(asset.id, target.id);
-        await enqueueOutboxJob(tx, {
-          type: UPLOAD_COPY_JOB,
-          payload: { sourceAssetId: asset.id, targetAssetId: target.id },
-          dedupeKey: `${UPLOAD_COPY_JOB}:${target.id}`,
-          maxAttempts: 5,
-        });
+          }),
+        );
       }
 
       const rows: Prisma.CanvasItemCreateManyInput[] = [];
@@ -170,21 +129,9 @@ export async function duplicateCanvas(
             else delete content[end];
           }
         }
-        if (state.type === ItemType.IMAGE) {
-          const id = uploadIdOf(content.url);
-          const target = id ? copiedAsset.get(id) : undefined;
-          if (target)
-            content = { ...content, url: `/api/v1/uploads/${target}` };
-        }
-        if (state.type === ItemType.PDF) {
-          const id = pdfAssetIdOf(content);
-          const target = id ? copiedAsset.get(id) : undefined;
-          // The copy's text is read again from its own file.
-          if (target) {
-            content = { ...content, assetId: target };
-            delete content.textStatus;
-          }
-        }
+        const uploadId = itemUploadId(state.type, content);
+        const target = uploadId ? copiedAsset.get(uploadId) : undefined;
+        if (target) content = withItemUpload(state.type, content, target);
         rows.push({
           id: newIds.get(state.id)!,
           canvasId: copy.id,

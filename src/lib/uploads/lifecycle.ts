@@ -14,6 +14,25 @@ const logger = createLogger("uploads/lifecycle");
 type Tx = Prisma.TransactionClient;
 
 /**
+ * Locks these accounts' quota rows, in id order. An upload holds its quota row
+ * when its new file asks for the canvas, so a transaction that locks canvases
+ * and charges or releases quota takes the quota rows first. (Removing a canvas
+ * for good is the exception: nothing is uploaded to a canvas in Trash.)
+ */
+export async function lockUploadQuotas(tx: Tx, userIds: string[]) {
+  const ids = [...new Set(userIds)];
+  await tx.$executeRaw`
+    INSERT INTO "UploadQuota" ("userId", "assetCount", "totalBytes", "updatedAt")
+    SELECT "id", 0, 0, NOW() FROM "User" WHERE "id" = ANY(${ids}::text[])
+    ORDER BY "id" ON CONFLICT ("userId") DO NOTHING
+  `;
+  await tx.$queryRaw`
+    SELECT "userId" FROM "UploadQuota" WHERE "userId" = ANY(${ids}::text[])
+    ORDER BY "userId" FOR UPDATE
+  `;
+}
+
+/**
  * Charges one file of `size` bytes to the user's quota, or throws the upload
  * limit error and charges nothing. Run inside the transaction that creates
  * the matching PENDING asset.
@@ -436,8 +455,13 @@ export async function releaseCanvasUploads(tx: Tx, canvasId: string) {
   // Locks in id order. A delete job racing this either committed first (its
   // row reads DELETED and is skipped) or waits and then matches 0 rows.
   const assets = await tx.$queryRaw<
-    Array<{ id: string; status: UploadAssetStatus }>
-  >`SELECT "id", "status" FROM "UploadAsset" WHERE "canvasId" = ${canvasId} ORDER BY "id" FOR UPDATE`;
+    Array<{ id: string; userId: string; status: UploadAssetStatus }>
+  >`SELECT "id", "userId", "status" FROM "UploadAsset" WHERE "canvasId" = ${canvasId} ORDER BY "id" FOR UPDATE`;
+  if (assets.length > 0)
+    await lockUploadQuotas(
+      tx,
+      assets.map((asset) => asset.userId),
+    );
   for (const asset of assets) {
     if (asset.status === UploadAssetStatus.DELETED) continue;
     await enqueueUploadDeletion(tx, asset.id, { cascade: true });

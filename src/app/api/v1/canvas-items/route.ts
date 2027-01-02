@@ -13,7 +13,11 @@ import { type NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/db";
-import { requireAuth, requireCanvasAccess } from "@/lib/api/auth";
+import {
+  getCanvasAccess,
+  requireAuth,
+  requireCanvasAccess,
+} from "@/lib/api/auth";
 import { ConflictError, errorResponse } from "@/lib/errors";
 import { invalidateCanvasCache } from "@/lib/cache/canvas-cache";
 import { runIdempotent } from "@/lib/api/route-handler";
@@ -42,7 +46,40 @@ import {
 } from "@/lib/api/bounded-response";
 import { lockCanvasForMutation } from "@/lib/canvas/mutation-lock";
 import { enqueuePdfReads } from "@/lib/pdf/pdf-items";
+import { reserveUploadCopy } from "@/lib/uploads/copy-upload";
+import { itemUploadId, withItemUpload } from "@/lib/uploads/item-upload";
+import { lockUploadQuotas } from "@/lib/uploads/lifecycle";
 import { enqueueTranscriptFetch } from "@/lib/video/video-items";
+
+/**
+ * The file behind a picture or PDF card that was copied from another canvas,
+ * for someone who may open that canvas: the new card gets its own copy, as in a
+ * duplicated canvas, because a file opens only for readers of its own canvas.
+ * Null when there is nothing to copy; the card then keeps what it names.
+ * Locked against a deletion at the same moment.
+ */
+async function uploadFromOtherCanvas(
+  tx: Prisma.TransactionClient,
+  card: { type: string; content: unknown; canvasId: string },
+  reader: { userId: string; email: string },
+) {
+  const uploadId = itemUploadId(card.type, card.content);
+  if (!uploadId) return null;
+  const source = await tx.uploadAsset.findUnique({ where: { id: uploadId } });
+  if (!source || source.canvasId === card.canvasId) return null;
+  const access = await getCanvasAccess(
+    source.canvasId,
+    reader.userId,
+    reader.email,
+    tx,
+  );
+  if (access === "NONE") return null;
+  const locked = await tx.$queryRaw<unknown[]>`
+    SELECT "id" FROM "UploadAsset"
+    WHERE "id" = ${uploadId} AND "status" = 'ACTIVE' FOR SHARE
+  `;
+  return locked.length > 0 ? source : null;
+}
 
 /**
  * POST /api/v1/canvas-items
@@ -65,8 +102,24 @@ export async function POST(request: NextRequest) {
 
       // Create item
       const { canvas, ...item } = await prisma.$transaction(async (tx) => {
+        const source = await uploadFromOtherCanvas(
+          tx,
+          { ...data, content: validatedContent },
+          { userId, email },
+        );
+        if (source) await lockUploadQuotas(tx, [userId]);
         await lockCanvasForMutation(tx, data.canvasId);
         await assertCanvasItemCapacity(tx, data.canvasId);
+        const content = source
+          ? withItemUpload(
+              data.type,
+              validatedContent as Record<string, unknown>,
+              await reserveUploadCopy(tx, source, {
+                userId,
+                canvasId: data.canvasId,
+              }),
+            )
+          : validatedContent;
         const created = await tx.canvasItem.create({
           data: {
             canvasId: data.canvasId,
@@ -76,8 +129,7 @@ export async function POST(request: NextRequest) {
             width: data.width,
             height: data.height,
             zIndex: data.zIndex,
-            content: (validatedContent ??
-              Prisma.JsonNull) as Prisma.InputJsonValue,
+            content: (content ?? Prisma.JsonNull) as Prisma.InputJsonValue,
             tags: data.tags || [],
             version: 1,
             createdById: userId,
