@@ -28,7 +28,10 @@ import {
   type PrismaClient,
 } from "@/generated/prisma/client";
 import { ApiError, NotFoundError } from "@/lib/errors";
-import { deferWhileCanvasInTrash } from "@/lib/canvas/trashed-canvas-jobs";
+import {
+  deferWhileCanvasInTrash,
+  deferWhileItemInTrash,
+} from "@/lib/canvas/trashed-canvas-jobs";
 import { createLogger } from "@/lib/logger";
 import { enqueueOutboxJobs } from "@/lib/outbox/enqueue";
 import { isLastAttempt, type OutboxHandler } from "@/lib/outbox/types";
@@ -220,8 +223,9 @@ export function createPageCaptureHandler(
     if (!pageCaptureEnabled()) return;
     const { itemId, captureId } = payloadSchema.parse(job.payload);
     const item = await prisma.canvasItem.findFirst({
-      where: { id: itemId, type: ItemType.BOOKMARK, deletedAt: null },
+      where: { id: itemId, type: ItemType.BOOKMARK },
       select: {
+        deletedAt: true,
         canvasId: true,
         content: true,
         canvas: { select: { userId: true, deletedAt: true } },
@@ -229,6 +233,7 @@ export function createPageCaptureHandler(
     });
     const url = (item?.content as { url?: unknown } | null)?.url;
     if (!item || typeof url !== "string" || !url) return;
+    deferWhileItemInTrash(item);
     deferWhileCanvasInTrash(item.canvas);
     const userId = item.canvas.userId;
     const user = await prisma.user.findUnique({
