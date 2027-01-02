@@ -16,6 +16,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+import time
 import unittest
 
 HERE = pathlib.Path(__file__).resolve().parent
@@ -273,6 +274,17 @@ class GateTest(unittest.TestCase):
     def test_a_check_before_the_commit_counts_for_the_same_files(self):
         self.write("app/config.yaml", "a: 2\n")
         self.write("app/new.yaml", "b: 1\n")
+        self.assertEqual(self.check("return 0"), 0)
+        self.commit("the checked files")
+        self.assertEqual(self.bash("git push")[0], 0)
+
+    def test_a_change_in_the_second_of_its_staging_is_seen(self):
+        # Git compares length and whole seconds, so both writes go into one.
+        time.sleep(1 - time.time() % 1 + 0.02)
+        self.write("app/config.yaml", "a: 2\n")
+        self.git(self.repo, "add", "app/config.yaml")
+        self.write("app/config.yaml", "a: 3\n")
+        time.sleep(1.1)
         self.assertEqual(self.check("return 0"), 0)
         self.commit("the checked files")
         self.assertEqual(self.bash("git push")[0], 0)
