@@ -174,7 +174,7 @@ describe("Connection Authorization and Canvas Binding (IMP-066)", () => {
       );
       expect(prismaMocks.itemConnection.findMany).toHaveBeenCalledWith({
         where: { canvasId },
-        orderBy: { createdAt: "asc" },
+        orderBy: [{ createdAt: "asc" }, { id: "asc" }],
         take: 10,
         skip: 0,
       });

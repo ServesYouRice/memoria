@@ -31,14 +31,28 @@ export const committedEventEnvelopeSchema = z
  * inserts are serialized: per canvas, both `canvasSequence` and the global
  * `sequence` (taken after the lock) follow commit order. A rolled-back
  * transaction returns its numbers, so no per-canvas hole is left.
+ *
+ * The same write marks the canvas as edited, so lists sorted by newest edit
+ * count edits of its cards. `updatedAt` is indexed, so while someone types it
+ * moves only once per `EDITED_AT_STEP_SECONDS`, which keeps the other writes
+ * as cheap as they were. The column holds UTC without a zone.
  */
+const EDITED_AT_STEP_SECONDS = 10;
+
 async function allocateCanvasEventSequences(
   tx: Store,
   canvasId: string,
   count = 1,
+  isEdit = true,
 ): Promise<bigint> {
   const rows = await tx.$queryRaw<Array<{ last: bigint }>>`
-    UPDATE "Canvas" SET "eventSequence" = "eventSequence" + ${count}
+    UPDATE "Canvas" SET "eventSequence" = "eventSequence" + ${count},
+      "updatedAt" = CASE
+        WHEN ${isEdit} AND "updatedAt" < (NOW() AT TIME ZONE 'UTC')
+          - make_interval(secs => ${EDITED_AT_STEP_SECONDS})
+        THEN NOW() AT TIME ZONE 'UTC'
+        ELSE "updatedAt"
+      END
     WHERE "id" = ${canvasId}
     RETURNING "eventSequence" AS "last"
   `;
@@ -56,9 +70,16 @@ export async function recordCanvasItemEvent(
     itemId: string;
     version: number;
     operation: "created" | "updated" | "deleted";
+    /** A routine refresh nobody asked for; the canvas keeps its edit time. */
+    background?: boolean;
   },
 ) {
-  const canvasSequence = await allocateCanvasEventSequences(tx, input.canvasId);
+  const canvasSequence = await allocateCanvasEventSequences(
+    tx,
+    input.canvasId,
+    1,
+    !input.background,
+  );
   const event = await tx.canvasEvent.create({
     data: {
       canvasSequence,

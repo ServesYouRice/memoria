@@ -67,9 +67,7 @@ export async function GET(request: NextRequest) {
     const [activities, total] = await Promise.all([
       prisma.activity.findMany({
         where,
-        orderBy: {
-          createdAt: "desc",
-        },
+        orderBy: [{ createdAt: "desc" }, { id: "asc" }],
         take: limit,
         skip: offset,
         include: {

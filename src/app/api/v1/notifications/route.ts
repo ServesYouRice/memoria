@@ -31,7 +31,7 @@ export const GET = withApiHandler(async (request: Request) => {
         actor: { select: { id: true, name: true, image: true } },
         canvas: { select: { id: true, name: true } },
       },
-      orderBy: { createdAt: "desc" },
+      orderBy: [{ createdAt: "desc" }, { id: "asc" }],
       take: limit,
       skip: offset,
     }),

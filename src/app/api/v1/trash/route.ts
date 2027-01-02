@@ -33,7 +33,8 @@ export async function GET(request: NextRequest) {
     const [items, total, trashedCanvases] = await prisma.$transaction([
       prisma.canvasItem.findMany({
         where,
-        orderBy: { deletedAt: "desc" },
+        // The id settles ties: cards deleted together share one time.
+        orderBy: [{ deletedAt: "desc" }, { id: "asc" }],
         take: limit,
         skip: offset,
         select: {

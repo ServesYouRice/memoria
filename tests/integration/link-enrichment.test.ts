@@ -99,6 +99,10 @@ describe("link enrichment outbox job (PostgreSQL)", () => {
       description: "Bake bread",
       summary: "A step-by-step sourdough recipe. Good for a first loaf.",
     });
+    // Only the page's own words may follow the page later, not the AI's title.
+    expect((item.content as { fetched?: unknown }).fetched).toEqual({
+      description: "Bake bread",
+    });
     expect(item.tags).toEqual(["baking", "bread"]);
     expect(item.version).toBe(2);
     expect(suggest).toHaveBeenCalledTimes(1);

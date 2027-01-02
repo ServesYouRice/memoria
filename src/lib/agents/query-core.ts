@@ -151,7 +151,7 @@ export async function listScopedCanvases(
 
   const canvases = await prisma.canvas.findMany({
     where,
-    orderBy: { updatedAt: "desc" },
+    orderBy: [{ updatedAt: "desc" }, { id: "asc" }],
     take: input.limit,
     skip: input.offset,
   });

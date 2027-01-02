@@ -44,6 +44,8 @@ import {
 import { GET as readVersion } from "@/app/api/v1/canvases/[canvasId]/versions/[versionId]/route";
 import { POST as restoreVersion } from "@/app/api/v1/canvases/[canvasId]/versions/[versionId]/restore/route";
 
+import { captureCanvasSnapshot } from "@/lib/versions/snapshot";
+
 let counter = 0;
 const MINUTE = 60_000;
 
@@ -761,6 +763,62 @@ describe("restore keeps saved versions and the state it replaces (IMP-160)", () 
       { params: Promise.resolve({ canvasId, versionId }) },
     );
   }
+
+  it("leaves out cards that live on another canvas now, and says how many", async () => {
+    const owner = await makeUser("owner");
+    const canvas = await makeCanvas(owner.id, { items: 3 });
+    const elsewhere = await prisma.canvas.create({
+      data: { name: "Secret plans", userId: owner.id },
+    });
+    authState.userId = owner.id;
+    authState.email = owner.email;
+    const shot = await prisma.$transaction((tx) =>
+      captureCanvasSnapshot(tx, canvas.id),
+    );
+    const version = await prisma.canvasVersion.create({
+      data: {
+        canvasId: canvas.id,
+        kind: "MANUAL",
+        createdById: owner.id,
+        name: "Three cards",
+        contentHash: shot.contentHash,
+        snapshot: shot.snapshot,
+        yjsState: shot.yjsState,
+      },
+    });
+    const [moved, edited, same] = await prisma.canvasItem.findMany({
+      where: { canvasId: canvas.id },
+      orderBy: { positionX: "asc" },
+    });
+    await prisma.canvasItem.update({
+      where: { id: moved!.id },
+      data: { canvasId: elsewhere.id, positionX: 900 },
+    });
+    await prisma.canvasItem.update({
+      where: { id: edited!.id },
+      data: { positionX: 700 },
+    });
+
+    const response = await restore(canvas.id, version.id);
+    expect(response.status).toBe(200);
+    const body = await response.json();
+    expect(body).toMatchObject({ success: true, movedItemCount: 1 });
+    expect(JSON.stringify(body)).not.toMatch(/Secret|c[a-z0-9]{20,}/);
+
+    expect(
+      await prisma.canvasItem.findUniqueOrThrow({ where: { id: moved!.id } }),
+    ).toMatchObject({ canvasId: elsewhere.id, positionX: 900, version: 1 });
+    expect(
+      await prisma.canvasItem.findMany({
+        where: { canvasId: canvas.id, deletedAt: null },
+        orderBy: { positionX: "asc" },
+        select: { id: true, positionX: true },
+      }),
+    ).toEqual([
+      { id: edited!.id, positionX: 50 },
+      { id: same!.id, positionX: 100 },
+    ]);
+  });
 
   it("saves the replaced state with 49 saves and can undo the restore", async () => {
     const owner = await makeUser("owner");

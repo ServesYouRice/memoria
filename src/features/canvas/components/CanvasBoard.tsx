@@ -40,7 +40,10 @@ import { holdLoginRedirect } from "@/lib/api/fetch-client";
 import { useCollaboration } from "@/lib/hooks/use-collaboration";
 import { useVirtualItems } from "@/lib/hooks/use-virtual-items";
 import { useRestoreVersion } from "@/lib/hooks/use-canvas-versions";
-import { isVersionHistoryFull } from "@/lib/versions/restore-error";
+import {
+  isVersionHistoryFull,
+  movedCardsNotice,
+} from "@/lib/versions/restore-error";
 import { useCanvasData } from "@/features/canvas/hooks/use-canvas-data";
 import { useCanvasInteraction } from "@/features/canvas/hooks/use-canvas-interaction";
 import { useCanvasKeyboard } from "@/features/canvas/hooks/use-canvas-keyboard";
@@ -3122,7 +3125,9 @@ function CanvasBoardContent({ canvasId }: CanvasBoardProps) {
           const versionId = pendingRestoreVersionId;
           let restored = true;
           try {
-            await restoreVersion({ canvasId, versionId });
+            const answer = await restoreVersion({ canvasId, versionId });
+            const notice = movedCardsNotice(answer.movedItemCount);
+            if (notice) toast.info(notice);
           } catch (error) {
             restored = false;
             // A full history stops the restore before any change (IMP-160);

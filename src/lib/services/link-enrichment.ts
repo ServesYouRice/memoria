@@ -29,6 +29,7 @@ import { createLogger } from "@/lib/logger";
 import { enqueueOutboxJobs } from "@/lib/outbox/enqueue";
 import type { OutboxHandler } from "@/lib/outbox/types";
 import { lockCanvasForMutation } from "@/lib/canvas/mutation-lock";
+import { deferWhileItemInTrash } from "@/lib/canvas/trashed-canvas-jobs";
 import { recordCanvasItemEvent } from "@/lib/collaboration/committed-events";
 import { invalidateCanvasCache } from "@/lib/cache/canvas-cache";
 import { parseCanvasItemContent } from "@/lib/validation/canvas-item";
@@ -160,6 +161,7 @@ interface BookmarkContentLike {
   previewImage?: string;
   siteName?: string;
   unfurledAt?: string;
+  fetched?: { title?: string; description?: string; image?: string };
   [key: string]: unknown;
 }
 
@@ -249,6 +251,18 @@ export function planLinkEnrichment(input: {
     next.siteName = metadata!.siteName;
     filledFields.push("siteName");
   }
+  // The refresh job may update these while they still hold the page's own
+  // words. A title the AI wrote is not the page's, so it is left out.
+  const fetched = {
+    ...(filledFields.includes("title") && !suggestion?.title
+      ? { title: next.title }
+      : {}),
+    ...(filledFields.includes("description")
+      ? { description: next.description }
+      : {}),
+  };
+  if (Object.keys(fetched).length > 0)
+    next.fetched = { ...content.fetched, ...fetched };
   if (metadata && filledFields.length > 0) {
     next.unfurledAt = (input.now ?? new Date()).toISOString();
   }
@@ -352,14 +366,15 @@ export function createLinkEnrichmentHandler(
       return;
     }
     const item = await prisma.canvasItem.findFirst({
-      where: { id: itemId, type: ItemType.BOOKMARK, deletedAt: null },
-      select: { content: true },
+      where: { id: itemId, type: ItemType.BOOKMARK },
+      select: { content: true, deletedAt: true },
     });
     const url = (item?.content as BookmarkContentLike | null)?.url;
     if (!item || !url) {
       await markSkipped(prisma, itemId);
       return;
     }
+    deferWhileItemInTrash(item);
     // The user may have turned enrichment off after saving.
     const settings = await linkEnrichmentSettings(prisma, enrichment.userId);
     if (!settings.enabled) {
@@ -464,15 +479,16 @@ export function createLinkEnrichmentHandler(
 
     const outcome = await prisma.$transaction(async (tx) => {
       const located = await tx.canvasItem.findFirst({
-        where: { id: itemId, deletedAt: null },
+        where: { id: itemId },
         select: { canvasId: true },
       });
       if (!located) return null;
       await lockCanvasForMutation(tx, located.canvasId);
       const fresh = await tx.itemEnrichment.findUnique({ where: { itemId } });
       const current = await tx.canvasItem.findFirst({
-        where: { id: itemId, deletedAt: null },
+        where: { id: itemId },
         select: {
+          deletedAt: true,
           canvasId: true,
           version: true,
           content: true,
@@ -485,6 +501,7 @@ export function createLinkEnrichmentHandler(
       if (!fresh || fresh.status !== ItemEnrichmentStatus.PENDING || !current) {
         return null;
       }
+      deferWhileItemInTrash(current);
       // The page, AI suggestion and embedding describe the URL this job read.
       // If the user replaced the link meanwhile, write none of it; leave the
       // row PENDING and enqueue a fresh job keyed to this version so the new
