@@ -14,7 +14,10 @@
  * Row changes made elsewhere (HTTP routes, agents, version restore) reach the
  * document through their committed canvas events: `catchUp` re-reads the rows
  * behind new events and writes the difference into both documents, persisting
- * that update with the advanced event cursor.
+ * that update with the advanced event cursor. A client update does the same
+ * first, in its own transaction: a note's or table's content is written to its
+ * row as a whole, so writing it from a document that misses a committed row
+ * change would undo that change for good.
  *
  * All work on one canvas is serialized by a per-canvas lock, including load,
  * compaction and unload.
@@ -89,9 +92,23 @@ interface CanvasDocumentState {
   replica: Y.Doc;
   live: Y.Doc | null;
   eventSequence: bigint;
+  /**
+   * Highest event sequence known to need no reconciling before a client
+   * update: reconciled, or recorded by this engine for its own projection. A
+   * later event is a row change made elsewhere.
+   */
+  knownEventSequence: bigint;
   /** Highest stored update id applied to both documents. */
   updateCursor: bigint;
   pendingUpdates: number;
+}
+
+/** What reconciling pending events did; committed with its transaction. */
+interface StoredReconciliation {
+  eventSequence: bigint;
+  /** The stored document update, or null when the document already agreed. */
+  update: Uint8Array | null;
+  id: bigint | null;
 }
 
 const WRITE_TRANSACTION = { maxWait: 5_000, timeout: 30_000 };
@@ -198,6 +215,7 @@ export class CanvasSyncEngine {
         replica: persisted.doc,
         live: null,
         eventSequence: persisted.eventSequence,
+        knownEventSequence: persisted.eventSequence,
         updateCursor: persisted.updateCursor,
         pendingUpdates: persisted.pendingUpdates,
       };
@@ -250,18 +268,29 @@ export class CanvasSyncEngine {
         throw new InvalidDocumentUpdateError("The update is too large.");
       const live = state.live;
 
+      // Set inside the transaction, used only once it has committed.
+      let reconciled: StoredReconciliation | null = null;
       let stored: {
         update: Uint8Array;
         removal: Uint8Array | null;
         id: bigint;
         changed: boolean;
+        eventSequence: bigint | null;
       } | null = null;
+      // The accepted document the update is judged against.
+      let before = live;
       try {
         await this.prisma.$transaction(async (tx) => {
           await lockCanvasForMutation(tx, canvasId);
-          // Write on top of what other replicas stored (IMP-043).
+          // Write on top of what other replicas stored (IMP-043) and of row
+          // changes made elsewhere since the last reconciliation.
           await this.pullLocked(state, tx);
-          const accepted = this.tryUpdate(state, live, update, origin);
+          if (await this.hasForeignEvents(state, tx)) {
+            reconciled = await this.reconcileInTransaction(state, tx);
+            // The live document gets the change only after the commit.
+            if (reconciled?.update) before = cloneDocument(state.replica);
+          }
+          const accepted = this.tryUpdate(state, before, update, origin);
           if (!accepted) return;
           const id = await appendCanvasDocumentUpdate(tx, {
             canvasId,
@@ -298,6 +327,7 @@ export class CanvasSyncEngine {
             removal,
             id: cursor,
             changed: accepted.changes.length > 0,
+            eventSequence: projected.eventSequence,
           };
         }, WRITE_TRANSACTION);
       } catch (error) {
@@ -306,15 +336,19 @@ export class CanvasSyncEngine {
         throw new DocumentUnavailableError("Could not store the update", {
           cause: error,
         });
+      } finally {
+        if (before !== live) before.destroy();
       }
+      if (reconciled) this.commitReconciliation(state, reconciled);
       if (!stored) return;
-      const { update: accepted, removal, id, changed } = stored;
+      const { update: accepted, removal, id, changed, eventSequence } = stored;
 
       Y.applyUpdate(live, accepted, origin);
       // Sent to every client, the sender included.
       if (removal) Y.applyUpdate(live, removal, SERVER_ORIGIN);
       state.updateCursor = id;
       state.pendingUpdates += 1;
+      if (eventSequence !== null) state.knownEventSequence = eventSequence;
       this.onCommitted(canvasId);
       if (changed) void invalidateCanvasCache(canvasId);
       if (state.pendingUpdates >= this.compactAfterUpdates)
@@ -356,12 +390,13 @@ export class CanvasSyncEngine {
   }
 
   /**
-   * Apply `update` to the replica and validate it against the live document.
+   * Apply `update` to the replica and validate it against `before`, the
+   * accepted document without it.
    * Returns null for an update that changes nothing.
    */
   private tryUpdate(
     state: CanvasDocumentState,
-    live: Y.Doc,
+    before: Y.Doc,
     update: Uint8Array,
     origin: unknown,
   ): {
@@ -391,7 +426,7 @@ export class CanvasSyncEngine {
     );
     const changes = validateTouchedItems(
       touched,
-      documentItems(live),
+      documentItems(before),
       documentItems(state.replica),
     );
     return { update: applied.update, changes };
@@ -439,60 +474,99 @@ export class CanvasSyncEngine {
     state.updateCursor = changes.cursor;
     if (changes.eventSequence > state.eventSequence)
       state.eventSequence = changes.eventSequence;
+    if (state.eventSequence > state.knownEventSequence)
+      state.knownEventSequence = state.eventSequence;
+  }
+
+  /**
+   * Whether a row changed outside this engine since it last looked. Call with
+   * the canvas row lock held: every event of a canvas is recorded under it,
+   * so none can slip in below `knownEventSequence` afterwards.
+   */
+  private async hasForeignEvents(
+    state: CanvasDocumentState,
+    tx: Prisma.TransactionClient,
+  ): Promise<boolean> {
+    const event = await tx.canvasEvent.findFirst({
+      where: {
+        canvasId: state.canvasId,
+        sequence: { gt: state.knownEventSequence },
+      },
+      select: { sequence: true },
+    });
+    return event !== null;
+  }
+
+  /**
+   * Bring the replica in line with the rows behind every pending event and
+   * store the difference with the advanced event cursor. Returns null when no
+   * event was pending. Call with the canvas row lock held, after `pullLocked`;
+   * pass the result to `commitReconciliation` once the transaction committed.
+   */
+  private async reconcileInTransaction(
+    state: CanvasDocumentState,
+    tx: Prisma.TransactionClient,
+  ): Promise<StoredReconciliation | null> {
+    const { canvasId } = state;
+    const updates: Uint8Array[] = [];
+    const onUpdate = (update: Uint8Array) => updates.push(update);
+    state.replica.on("update", onUpdate);
+    let reconciled: ReconcileResult;
+    try {
+      reconciled = await reconcileDocumentFromEvents(tx, {
+        canvasId,
+        doc: state.replica,
+        afterSequence: state.eventSequence,
+        origin: SERVER_ORIGIN,
+      });
+    } finally {
+      state.replica.off("update", onUpdate);
+    }
+    if (reconciled.events === 0) return null;
+    const update = updates.length ? Y.mergeUpdates(updates) : null;
+    const id = update
+      ? await appendCanvasDocumentUpdate(tx, {
+          canvasId,
+          update,
+          actorId: null,
+        })
+      : null;
+    await tx.canvasDocument.update({
+      where: { canvasId },
+      data: { eventSequence: reconciled.eventSequence },
+    });
+    return { eventSequence: reconciled.eventSequence, update, id };
+  }
+
+  /** Show a committed reconciliation to the live document and other replicas. */
+  private commitReconciliation(
+    state: CanvasDocumentState,
+    { eventSequence, update, id }: StoredReconciliation,
+  ): void {
+    state.eventSequence = eventSequence;
+    if (eventSequence > state.knownEventSequence)
+      state.knownEventSequence = eventSequence;
+    if (!update || id === null) return;
+    state.updateCursor = id;
+    state.pendingUpdates += 1;
+    if (state.live) Y.applyUpdate(state.live, update, SERVER_ORIGIN);
+    this.onCommitted(state.canvasId);
   }
 
   private async reconcileLocked(state: CanvasDocumentState): Promise<void> {
-    const { canvasId } = state;
-    let stored: { update: Uint8Array | null; id: bigint | null } | null = null;
-    let reconciled: ReconcileResult | null = null;
+    let reconciled: StoredReconciliation | null = null;
     try {
       await this.prisma.$transaction(async (tx) => {
-        await lockCanvasForMutation(tx, canvasId);
+        await lockCanvasForMutation(tx, state.canvasId);
         // Another replica may already have reconciled these events.
         await this.pullLocked(state, tx);
-        const updates: Uint8Array[] = [];
-        const onUpdate = (update: Uint8Array) => updates.push(update);
-        state.replica.on("update", onUpdate);
-        try {
-          reconciled = await reconcileDocumentFromEvents(tx, {
-            canvasId,
-            doc: state.replica,
-            afterSequence: state.eventSequence,
-            origin: SERVER_ORIGIN,
-          });
-        } finally {
-          state.replica.off("update", onUpdate);
-        }
-        if (reconciled.events === 0) return;
-        const update = updates.length ? Y.mergeUpdates(updates) : null;
-        const id = update
-          ? await appendCanvasDocumentUpdate(tx, {
-              canvasId,
-              update,
-              actorId: null,
-            })
-          : null;
-        await tx.canvasDocument.update({
-          where: { canvasId },
-          data: { eventSequence: reconciled.eventSequence },
-        });
-        stored = { update, id };
+        reconciled = await this.reconcileInTransaction(state, tx);
       }, WRITE_TRANSACTION);
     } catch (error) {
       this.rebuildReplica(state);
       throw error;
     }
-    const result = reconciled as ReconcileResult | null;
-    if (!stored || !result) return;
-    const { update, id } = stored;
-
-    state.eventSequence = result.eventSequence;
-    if (update && id !== null) {
-      state.updateCursor = id;
-      state.pendingUpdates += 1;
-      if (state.live) Y.applyUpdate(state.live, update, SERVER_ORIGIN);
-      this.onCommitted(canvasId);
-    }
+    if (reconciled) this.commitReconciliation(state, reconciled);
   }
 
   private async compactLocked(state: CanvasDocumentState): Promise<void> {
