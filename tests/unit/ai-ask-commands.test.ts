@@ -14,6 +14,7 @@ const mocks = vi.hoisted(() => {
       findMany: vi.fn(),
     },
     canvas: { findFirst: vi.fn(), create: vi.fn() },
+    uploadAsset: { updateMany: vi.fn() },
     canvasItem: {
       findMany: vi.fn(),
       findFirst: vi.fn(),

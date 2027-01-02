@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@/lib/db", () => ({
   prisma: {
     canvasEmbed: { findUnique: mocks.embedFindUnique },
+    itemPlacement: { findFirst: vi.fn(async () => null) },
     uploadAsset: {
       findUnique: mocks.findUnique,
       delete: vi.fn(),
@@ -36,7 +37,7 @@ vi.mock("@/lib/uploads/private-storage", () => ({
 
 import { GET as uploadsGet } from "@/app/api/v1/uploads/[assetId]/route";
 import { createEmbedToken } from "@/lib/embeds/token";
-import { withEmbedAssetTokens } from "@/lib/embeds/assets";
+import { embedUploadAccess, withUploadAccess } from "@/lib/embeds/assets";
 import { ItemType, type CanvasItem } from "@/types/canvas";
 
 function bodyStream(value: string) {
@@ -57,7 +58,7 @@ describe("upload asset reads and caching", () => {
     mocks.findUnique.mockResolvedValue({
       id: "asset-1",
       canvasId: "canvas-1",
-      canvas: { isPublic: true },
+      canvas: { isPublic: true, shareToken: "current" },
       storageMode: "s3",
       storageKey: "uploads/user/image.png",
       mimeType: "image/png",
@@ -71,7 +72,7 @@ describe("upload asset reads and caching", () => {
     });
 
     const response = await uploadsGet(
-      new Request("http://localhost/api/v1/uploads/asset-1"),
+      new Request("http://localhost/api/v1/uploads/asset-1?share=current"),
       { params: Promise.resolve({ assetId: "asset-1" }) },
     );
 
@@ -121,7 +122,7 @@ describe("upload asset reads and caching", () => {
     mocks.findUnique.mockResolvedValue({
       id: "asset-1",
       canvasId: "canvas-1",
-      canvas: { isPublic: true },
+      canvas: { isPublic: true, shareToken: "current" },
       storageMode: "s3",
       storageKey: "uploads/user/image.png",
       mimeType: "image/png",
@@ -135,7 +136,7 @@ describe("upload asset reads and caching", () => {
     });
 
     const response = await uploadsGet(
-      new Request("http://localhost/api/v1/uploads/asset-1", {
+      new Request("http://localhost/api/v1/uploads/asset-1?share=current", {
         headers: { "if-none-match": '"asset-etag"' },
       }),
       { params: Promise.resolve({ assetId: "asset-1" }) },
@@ -256,32 +257,28 @@ describe("upload asset reads via embed token", () => {
     );
   });
 
-  it("ignores the token for public canvas assets", async () => {
+  it("asks for a token on a public canvas too", async () => {
     mocks.findUnique.mockResolvedValue({
       ...privateAsset(),
-      canvas: { isPublic: true },
+      canvas: { isPublic: true, shareToken: "current" },
     });
 
-    const response = await get("anything");
-
-    expect(response.status).toBe(200);
-    expect(response.headers.get("cache-control")).toBe(
-      "public, max-age=300, must-revalidate",
-    );
-    expect(mocks.embedFindUnique).not.toHaveBeenCalled();
+    await expect(get()).rejects.toMatchObject({ status: 401 });
+    await expect(get("anything")).rejects.toMatchObject({ status: 401 });
+    expect(mocks.readPrivateUploadObject).not.toHaveBeenCalled();
   });
 
   it("tags only upload image URLs with the embed token", () => {
     const item = (type: ItemType, url: string) =>
       ({ id: url, type, content: { url } }) as unknown as CanvasItem;
-    const out = withEmbedAssetTokens(
+    const out = withUploadAccess(
       [
         item(ItemType.IMAGE, "/api/v1/uploads/abc_1"),
         item(ItemType.IMAGE, "https://example.com/x.png"),
         item(ItemType.IMAGE, "/api/v1/uploads/abc/../x"),
         item(ItemType.BOOKMARK, "/api/v1/uploads/abc"),
       ],
-      "tok.sig",
+      embedUploadAccess("tok.sig"),
     );
     expect((out[0]!.content as { url: string }).url).toBe(
       "/api/v1/uploads/abc_1?embed=tok.sig",

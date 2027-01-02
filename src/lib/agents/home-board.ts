@@ -16,6 +16,9 @@
  *
  * Safe to run twice: the row is claimed with the suggestion in one
  * transaction, and a rerun only finishes an auto-file that did not happen.
+ *
+ * Automatic filing only uses a canvas nobody else can see. For a shared one
+ * the suggestion stays open, and says that others can see that canvas.
  */
 
 import {
@@ -46,6 +49,7 @@ import {
 import {
   ASK_COMMAND_SUGGESTION_KIND,
   ASK_MOVE_OPERATION,
+  SharedTargetCanvasError,
   executeAskCommandSuggestion,
   getAskAssistantProfile,
 } from "@/lib/ai/ask-commands";
@@ -56,6 +60,11 @@ import type { AskCommand } from "@/lib/ai/ask-schema";
 import { isAiEnabled } from "@/lib/ai/budget";
 import { getAiAvailability } from "@/lib/ai/provider-resolution";
 import { cosineSimilarity } from "@/lib/services/duplicates";
+import {
+  audienceOf,
+  audienceSelect,
+  canvasAudience,
+} from "@/lib/services/inbox-destination";
 
 const logger = createLogger("home-board");
 
@@ -443,9 +452,9 @@ export async function proposeHomeBoard(
     if (
       existing.status === HomeBoardSuggestionStatus.OPEN &&
       existing.confidence >= AUTO_FILE_CONFIDENCE &&
-      (await isAutoFileEnabled(db, userId))
+      (await isAutoFileEnabled(db, userId)) &&
+      (await fileAutomatically(userId, itemId))
     ) {
-      await acceptHomeBoardSuggestion({ userId, itemId, automatic: true });
       return {
         status: "auto-filed",
         boardId: existing.targetCanvasId,
@@ -538,9 +547,9 @@ export async function proposeHomeBoard(
 
   if (
     best.confidence >= AUTO_FILE_CONFIDENCE &&
-    (await isAutoFileEnabled(db, userId))
+    (await isAutoFileEnabled(db, userId)) &&
+    (await fileAutomatically(userId, itemId))
   ) {
-    await acceptHomeBoardSuggestion({ userId, itemId, automatic: true });
     return {
       status: "auto-filed",
       boardId: best.boardId,
@@ -552,6 +561,17 @@ export async function proposeHomeBoard(
     boardId: best.boardId,
     confidence: best.confidence,
   };
+}
+
+/** Files the item; false when others can see the canvas and it only stays suggested. */
+async function fileAutomatically(userId: string, itemId: string) {
+  try {
+    await acceptHomeBoardSuggestion({ userId, itemId, automatic: true });
+    return true;
+  } catch (error) {
+    if (error instanceof SharedTargetCanvasError) return false;
+    throw error;
+  }
 }
 
 const payloadSchema = z.object({ itemId: z.string().min(1).max(64) }).strict();
@@ -654,6 +674,18 @@ async function closeStale(itemId: string, suggestionId: string | null) {
       data: { status: SuggestionStatus.REJECTED, actedAt: new Date() },
     });
   }
+}
+
+/** Puts a suggestion no move ran for back in the list the person sees. */
+async function reopenSuggestion(userId: string, suggestionId: string) {
+  await defaultPrisma.suggestion.updateMany({
+    where: {
+      id: suggestionId,
+      userId,
+      status: { in: [SuggestionStatus.APPROVED, SuggestionStatus.EXECUTING] },
+    },
+    data: { status: SuggestionStatus.OPEN, actedAt: null },
+  });
 }
 
 /**
@@ -759,6 +791,16 @@ export async function acceptHomeBoardSuggestion(input: {
   }
   if (item.canvasId !== row.sourceCanvasId) return dropStale();
 
+  // Nobody confirmed an automatic move, so it never shows an item to others.
+  // The executor asks again under the canvas lock.
+  if (
+    input.automatic &&
+    (await canvasAudience(defaultPrisma, row.targetCanvasId)) !== "private"
+  ) {
+    await reopenSuggestion(input.userId, suggestion.id);
+    throw new SharedTargetCanvasError();
+  }
+
   // Resume from whichever step the last attempt reached. The item is still
   // on the source board, so no move has committed for this suggestion.
   if (suggestion.status === SuggestionStatus.OPEN) {
@@ -802,6 +844,7 @@ export async function acceptHomeBoardSuggestion(input: {
       // The check above ran before any lock; the executor repeats it under
       // the board locks so a manual move in between is never overwritten.
       expectedSourceCanvasId: row.sourceCanvasId,
+      requirePrivateTarget: input.automatic,
       // The row and the suggestion change in the move's own transaction: a
       // crash cannot leave a move without its change set on the row, and a
       // dismiss that got there first rolls the move back.
@@ -839,6 +882,9 @@ export async function acceptHomeBoardSuggestion(input: {
       await closeStale(row.itemId, suggestion.id);
     } else {
       await releaseSuggestionClaim(claim);
+      if (error instanceof SharedTargetCanvasError) {
+        await reopenSuggestion(input.userId, suggestion.id);
+      }
     }
     throw error;
   }
@@ -972,6 +1018,8 @@ export interface InboxHomeBoardSuggestion {
   itemId: string;
   boardId: string;
   boardName: string;
+  /** Others can see that canvas, or soon will. */
+  shared: boolean;
   confidence: number;
   reasons: HomeBoardReason[];
 }
@@ -1056,9 +1104,12 @@ export async function listHomeBoardSuggestions(input: {
     (
       await defaultPrisma.canvas.findMany({
         where: { id: { in: boardIds }, userId: input.userId },
-        select: { id: true, name: true },
+        select: { id: true, name: true, ...audienceSelect(now) },
       })
-    ).map((board) => [board.id, board.name]),
+    ).map((board) => [
+      board.id,
+      { name: board.name, shared: audienceOf(board) === "shared" },
+    ]),
   );
 
   return {
@@ -1072,7 +1123,8 @@ export async function listHomeBoardSuggestions(input: {
       .map((row) => ({
         itemId: row.itemId,
         boardId: row.targetCanvasId,
-        boardName: boards.get(row.targetCanvasId)!,
+        boardName: boards.get(row.targetCanvasId)!.name,
+        shared: boards.get(row.targetCanvasId)!.shared,
         confidence: row.confidence,
         reasons: row.reasons as HomeBoardReason[],
       })),
@@ -1086,7 +1138,7 @@ export async function listHomeBoardSuggestions(input: {
         itemId: row.itemId,
         label: itemLabel(row.item.content),
         boardId: row.targetCanvasId,
-        boardName: boards.get(row.targetCanvasId)!,
+        boardName: boards.get(row.targetCanvasId)!.name,
         automatic: row.status === HomeBoardSuggestionStatus.AUTO_FILED,
         actedAt: (row.actedAt ?? row.updatedAt).toISOString(),
       })),

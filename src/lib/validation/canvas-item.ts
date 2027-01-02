@@ -98,6 +98,20 @@ const bookmarkHistoryEntrySchema = z.object({
     .default({}),
 });
 
+/**
+ * What the page itself last gave for a field. A field that still holds this
+ * value may follow the page; anything else is the person's own words. The
+ * browser sends it along with a link's preview, so it is bounded like the
+ * fields themselves. It only ever decides whether the refresh job may replace
+ * this card's own title, description or picture, which whoever sends it can
+ * replace anyway.
+ */
+const bookmarkFetchedSchema = z.object({
+  title: z.string().max(500).optional(),
+  description: z.string().max(2000).optional(),
+  image: bookmarkImageSchema,
+});
+
 export const MAX_BOOKMARK_HISTORY_ENTRIES = 20;
 
 export const bookmarkContentSchema = z.object({
@@ -124,6 +138,8 @@ export const bookmarkContentSchema = z.object({
   summary: z.string().max(600).optional(),
   /** og:image / twitter:image found by the bookmark refresh job. */
   image: bookmarkImageSchema,
+  /** Set wherever page data is saved as it came; see the schema above. */
+  fetched: bookmarkFetchedSchema.optional().catch(undefined),
   /** Earlier metadata the bookmark refresh job replaced, newest last. */
   history: z
     .array(bookmarkHistoryEntrySchema)

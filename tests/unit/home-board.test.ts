@@ -10,7 +10,8 @@ const mocks = vi.hoisted(() => {
     canvasItem: { findFirst: vi.fn() },
     changeSet: { findFirst: vi.fn() },
     changeRecord: { findFirst: vi.fn() },
-    canvas: { findFirst: vi.fn() },
+    // No row for the audience check: nobody else can see the canvas.
+    canvas: { findFirst: vi.fn(), findUnique: vi.fn(async () => null) },
     agentProfile: { findFirst: vi.fn() },
   };
   return {
@@ -42,6 +43,7 @@ vi.mock("@/lib/ai/ask-commands", () => ({
   ARCHIVE_BOARD_NAME: "Archive",
   ASK_COMMAND_SUGGESTION_KIND: "ask-command",
   ASK_MOVE_OPERATION: "MOVE",
+  SharedTargetCanvasError: class extends Error {},
   executeAskCommandSuggestion: mocks.executeAskCommandSuggestion,
   getAskAssistantProfile: mocks.getAskAssistantProfile,
 }));

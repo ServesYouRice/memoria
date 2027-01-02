@@ -478,6 +478,7 @@ describe("Canvas Items API (IMP-062)", () => {
       expect(mockTxUpdateMany).toHaveBeenCalledWith({
         where: {
           id: validItemId,
+          canvasId: validCanvasId,
           version: 1,
           deletedAt: null,
         },

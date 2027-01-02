@@ -32,6 +32,11 @@ const RESIZE_HANDLE_SIZE = 7;
 const IMAGE_RADIUS = 10;
 const MIN_WIDTH = 100;
 const MIN_HEIGHT = 100;
+/**
+ * A picture copied from another canvas opens once its file is copied too, a
+ * moment after the card shows up.
+ */
+const UPLOAD_RETRY_MS = [1_500, 3_000, 6_000];
 
 export function ImageItem({
   item,
@@ -58,6 +63,7 @@ export function ImageItem({
   const [image, setImage] = useState<HTMLImageElement | null>(null);
   const [imageFailed, setImageFailed] = useState(false);
   const [loadAttempt, setLoadAttempt] = useState(0);
+  const autoRetriesRef = useRef(0);
   const [isDragging, setIsDragging] = useState(false);
   const isDraggingRef = useRef(false);
   const [isHovered, setIsHovered] = useState(false);
@@ -95,12 +101,14 @@ export function ImageItem({
   useEffect(() => {
     setImage(null);
     setImageFailed(false);
+    autoRetriesRef.current = 0;
   }, [content.url]);
 
   // Load the image
   useEffect(() => {
     // Remote image URLs load through the same-origin image proxy (IMP-057).
     const imageSrc = toImageProxyUrl(content.url);
+    let retry: ReturnType<typeof setTimeout> | undefined;
     if (imageSrc) {
       const img = new window.Image();
       img.crossOrigin = "anonymous";
@@ -112,11 +120,16 @@ export function ImageItem({
         console.error("Failed to load image:", content.url);
         setImage(null);
         setImageFailed(true);
+        const delay = UPLOAD_RETRY_MS[autoRetriesRef.current];
+        if (!delay || !content.url.startsWith("/api/v1/uploads/")) return;
+        autoRetriesRef.current += 1;
+        retry = setTimeout(() => setLoadAttempt((n) => n + 1), delay);
       };
       img.src = imageSrc;
     } else {
       setImageFailed(true);
     }
+    return () => clearTimeout(retry);
   }, [content.url, loadAttempt]);
 
   // A failed load is recoverable: the placeholder doubles as a retry target.

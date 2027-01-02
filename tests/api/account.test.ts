@@ -37,6 +37,7 @@ const argon2Mocks = vi.hoisted(() => ({
 
 const lifecycleMocks = vi.hoisted(() => ({
   enqueueUploadDeletion: vi.fn(),
+  lockUploadQuotas: vi.fn(),
 }));
 
 vi.mock("@/lib/db", () => ({
@@ -59,6 +60,7 @@ vi.mock("argon2", () => ({
 
 vi.mock("@/lib/uploads/lifecycle", () => ({
   enqueueUploadDeletion: lifecycleMocks.enqueueUploadDeletion,
+  lockUploadQuotas: lifecycleMocks.lockUploadQuotas,
 }));
 
 import { GET, DELETE } from "@/app/api/v1/users/account/route";

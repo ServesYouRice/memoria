@@ -7,7 +7,9 @@ import {
   boundedItemsResponse,
   decodeItemCursor,
 } from "@/lib/api/bounded-response";
+import { shareUploadAccess, withUploadAccess } from "@/lib/embeds/assets";
 import { withSignedImageProxyUrls } from "@/lib/images/signed-proxy";
+import type { CanvasItem as ClientCanvasItem } from "@/types/canvas";
 
 const querySchema = z
   .object({
@@ -97,8 +99,13 @@ export async function GET(request: NextRequest, { params }: RouteContext) {
     const items = hasMore ? rows.slice(0, query.limit) : rows;
     const total = Number(countRows[0]?.count ?? 0n);
     // Anonymous viewers have no session for the image proxy, so remote image
-    // URLs are handed out pre-signed (IMP-057).
-    return boundedItemsResponse(withSignedImageProxyUrls(items), {
+    // URLs are handed out pre-signed (IMP-057). Uploaded pictures carry this
+    // link's token, so they stop opening once the link changes.
+    const shown = withUploadAccess(
+      items as unknown as ClientCanvasItem[],
+      shareUploadAccess(token),
+    ) as unknown as CanvasItem[];
+    return boundedItemsResponse(withSignedImageProxyUrls(shown), {
       canvas: {
         id: canvas.id,
         name: canvas.name,

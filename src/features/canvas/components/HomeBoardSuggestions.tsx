@@ -40,6 +40,8 @@ export interface HomeBoardSuggestionView {
   itemId: string;
   boardId: string;
   boardName: string;
+  /** Others can see that canvas; an older server does not say. */
+  shared?: boolean;
   confidence: number;
   reasons: Array<"board-name" | "tags" | "similar-items">;
 }
@@ -68,6 +70,11 @@ const REASON_TEXT: Record<HomeBoardSuggestionView["reasons"][number], string> =
 export function describeReasons(reasons: HomeBoardSuggestionView["reasons"]) {
   const parts = reasons.map((reason) => REASON_TEXT[reason]).filter(Boolean);
   return parts.length > 0 ? `Suggested because ${parts.join(", and ")}.` : "";
+}
+
+function moveLabel(suggestion: HomeBoardSuggestionView, verb = "Move") {
+  const move = `${verb} to ${suggestion.boardName}`;
+  return suggestion.shared ? `${move} (other people can see it)` : move;
 }
 
 async function postAction(
@@ -268,14 +275,15 @@ export function HomeBoardSuggestions({
             <Tooltip title={describeReasons(suggestion.reasons)}>
               <Typography variant="caption" noWrap sx={{ minWidth: 0 }}>
                 Looks like <strong>{suggestion.boardName}</strong>
+                {suggestion.shared && " · others can see it"}
               </Typography>
             </Tooltip>
-            <Tooltip title={`Move to ${suggestion.boardName}`}>
+            <Tooltip title={moveLabel(suggestion)}>
               <span>
                 <IconButton
                   size="small"
                   color="primary"
-                  aria-label={`Accept: move to ${suggestion.boardName}`}
+                  aria-label={`Accept: ${moveLabel(suggestion, "move")}`}
                   disabled={busyItemId === suggestion.itemId}
                   onClick={() => void accept(suggestion)}
                 >

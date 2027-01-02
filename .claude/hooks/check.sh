@@ -28,7 +28,9 @@ run_checks() {
 # Hash of the working tree as it would be committed (tracked + new, not ignored).
 tree_now() {
   local idx; idx=$(mktemp)
-  cp "$(git rev-parse --git-dir)/index" "$idx" 2>/dev/null || rm -f "$idx"
+  # -p keeps the index's own time. With a newer one Git takes a file that was
+  # changed in the second it was staged, to the same length, for unchanged.
+  cp -p "$(git rev-parse --git-dir)/index" "$idx" 2>/dev/null || rm -f "$idx"
   GIT_INDEX_FILE="$idx" git add -A >/dev/null 2>&1
   GIT_INDEX_FILE="$idx" git write-tree
   rm -f "$idx"

@@ -18,6 +18,7 @@ import {
 } from "@/lib/policy/launch-limits";
 import { releasePdfUploadsOf } from "@/lib/pdf/pdf-items";
 import { failStalePendingUploads } from "@/lib/uploads/lifecycle";
+import { releaseUnusedPictures } from "@/lib/uploads/unused-pictures";
 
 /** Rows one retention DELETE may remove; each runs as its own statement. */
 export const RETENTION_BATCH_SIZE = 500;
@@ -138,7 +139,14 @@ export function createTrashRetentionHandler(
       () => sweepOrphanPageCaptures(prisma, RETENTION_BATCH_SIZE),
       { deadlineAt: retentionDeadline(context), signal: context?.signal },
     );
-    if (remains || canvasesRemain || capturesRemain) {
+    // Pictures whose last card just went, or went earlier while a saved
+    // version still showed it.
+    const pictures = await releaseUnusedPictures(prisma, {
+      uploadedBefore: cutoff,
+      deadlineAt: retentionDeadline(context),
+      signal: context?.signal,
+    });
+    if (remains || canvasesRemain || capturesRemain || pictures.more) {
       await enqueueContinuation(prisma, job);
     }
   };

@@ -18,6 +18,7 @@ import { ItemType, Prisma, type PrismaClient } from "@/generated/prisma/client";
 import { createLogger } from "@/lib/logger";
 import { enqueueOutboxJobs } from "@/lib/outbox/enqueue";
 import type { OutboxHandler } from "@/lib/outbox/types";
+import { deferWhileItemInTrash } from "@/lib/canvas/trashed-canvas-jobs";
 import { RESOURCE_BUDGETS } from "@/lib/policy/resource-budgets";
 import {
   safeFetch,
@@ -313,11 +314,16 @@ export function createPageCopyHandler(
   return async (job, context) => {
     const { itemId } = itemPayloadSchema.parse(job.payload);
     const item = await prisma.canvasItem.findFirst({
-      where: { id: itemId, type: ItemType.BOOKMARK, deletedAt: null },
-      select: { content: true, canvas: { select: { userId: true } } },
+      where: { id: itemId, type: ItemType.BOOKMARK },
+      select: {
+        content: true,
+        deletedAt: true,
+        canvas: { select: { userId: true } },
+      },
     });
     const url = (item?.content as { url?: unknown } | null)?.url;
     if (!item || typeof url !== "string" || !url) return;
+    deferWhileItemInTrash(item);
     const userId = item.canvas.userId;
     const user = await prisma.user.findUnique({
       where: { id: userId },
@@ -361,11 +367,17 @@ export function createPageCopyHandler(
 
     await prisma.$transaction(async (tx) => {
       const current = await tx.canvasItem.findFirst({
-        where: { id: itemId, deletedAt: null },
-        select: { content: true },
+        where: { id: itemId },
+        select: { content: true, deletedAt: true },
       });
-      // The link was deleted or replaced while it was being read.
-      if ((current?.content as { url?: unknown } | null)?.url !== url) return;
+      // The link was purged or replaced while it was being read.
+      if (
+        !current ||
+        (current.content as { url?: unknown } | null)?.url !== url
+      ) {
+        return;
+      }
+      deferWhileItemInTrash(current);
       if (text) {
         await storePageCopy(tx, { itemId, userId, url, text, readAt: now() });
       }

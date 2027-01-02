@@ -17,7 +17,10 @@
 
 import { z } from "zod";
 import { ItemType, Prisma, type PrismaClient } from "@/generated/prisma/client";
-import { deferWhileCanvasInTrash } from "@/lib/canvas/trashed-canvas-jobs";
+import {
+  deferWhileCanvasInTrash,
+  deferWhileItemInTrash,
+} from "@/lib/canvas/trashed-canvas-jobs";
 import { createLogger } from "@/lib/logger";
 import { enqueueOutboxJobs } from "@/lib/outbox/enqueue";
 import type { OutboxHandler } from "@/lib/outbox/types";
@@ -324,8 +327,9 @@ export function createVideoTranscriptHandler(
     if (!transcriptFetchEnabled()) return;
     const { itemId } = itemPayloadSchema.parse(job.payload);
     const item = await prisma.canvasItem.findFirst({
-      where: { id: itemId, deletedAt: null },
+      where: { id: itemId },
       select: {
+        deletedAt: true,
         type: true,
         content: true,
         canvas: { select: { userId: true, deletedAt: true } },
@@ -333,6 +337,7 @@ export function createVideoTranscriptHandler(
     });
     const target = item ? videoOfItem(item) : null;
     if (!item || !target || target.video.provider !== "youtube") return;
+    deferWhileItemInTrash(item);
     deferWhileCanvasInTrash(item.canvas);
     const userId = item.canvas.userId;
     const owner = await prisma.user.findUnique({
@@ -371,13 +376,17 @@ export function createVideoTranscriptHandler(
 
     await prisma.$transaction(async (tx) => {
       const current = await tx.canvasItem.findFirst({
-        where: { id: itemId, deletedAt: null },
-        select: { content: true },
+        where: { id: itemId },
+        select: { content: true, deletedAt: true },
       });
-      // The item was deleted or now points elsewhere.
-      if ((current?.content as { url?: unknown } | null)?.url !== target.url) {
+      // The item was purged or now points elsewhere.
+      if (
+        !current ||
+        (current.content as { url?: unknown } | null)?.url !== target.url
+      ) {
         return;
       }
+      deferWhileItemInTrash(current);
       // A person pasted or cleared a transcript while this was reading.
       const row = await tx.itemTranscript.findUnique({
         where: { itemId },

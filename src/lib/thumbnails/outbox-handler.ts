@@ -125,7 +125,7 @@ export function createThumbnailStoreHandler(
       `;
       const current = await tx.canvas.findUnique({
         where: { id: candidate.canvasId },
-        select: { thumbnailKey: true },
+        select: { thumbnailKey: true, updatedAt: true },
       });
       // Never replace a newer installed thumbnail.
       const updated =
@@ -145,6 +145,8 @@ export function createThumbnailStoreHandler(
               data: {
                 thumbnailKey: storageKey,
                 thumbnailRevision: candidate.revision,
+                // A new preview is not an edit of the canvas.
+                updatedAt: current?.updatedAt,
               },
             })
           : { count: 0 };

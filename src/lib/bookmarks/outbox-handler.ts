@@ -22,13 +22,46 @@ import { createLogger } from "@/lib/logger";
 const log = createLogger("bookmark-refresh");
 const payloadSchema = z.object({ itemId: z.string().cuid() }).strict();
 
+const REFRESHED_FIELDS = ["title", "description", "image"] as const;
+type FetchedMetadata = Partial<
+  Record<(typeof REFRESHED_FIELDS)[number], string>
+>;
+
 interface BookmarkContent {
   url?: string;
   title?: string;
   description?: string;
   image?: string;
+  fetched?: FetchedMetadata;
   history?: Array<Record<string, unknown>>;
   [key: string]: unknown;
+}
+
+/**
+ * The content after a refresh. A field follows the page only while it is empty
+ * or still holds what the page last gave (`fetched`). Anything else, including
+ * every value on a card saved before that was remembered, may be the person's
+ * own words and stays.
+ */
+function refreshedContent(
+  content: BookmarkContent,
+  metadata: FetchedMetadata,
+): BookmarkContent {
+  const next: BookmarkContent = { ...content };
+  const fetched: FetchedMetadata = { ...content.fetched };
+  for (const field of REFRESHED_FIELDS) {
+    const value = metadata[field];
+    const current = content[field];
+    const followsPage =
+      !current ||
+      current === content.fetched?.[field] ||
+      // A link saved without a title may show its address instead.
+      (field === "title" && current === content.url);
+    if (!value || !followsPage) continue;
+    next[field] = value;
+    fetched[field] = value;
+  }
+  return Object.keys(fetched).length > 0 ? { ...next, fetched } : next;
 }
 
 /**
@@ -86,18 +119,11 @@ export function createBookmarkRefreshHandler(
     const metadata = validateMetadata(
       extractMetadata(fetched.data, content.url),
     );
-    const next = {
-      ...content,
-      title: metadata.title || content.title,
-      description: metadata.description || content.description,
-      image: metadata.image || content.image,
-    };
-    const changed =
-      next.title !== content.title ||
-      next.description !== content.description ||
-      next.image !== content.image;
+    const next = refreshedContent(content, metadata);
+    const isUnchanged = (value: BookmarkContent) =>
+      REFRESHED_FIELDS.every((field) => value[field] === content[field]);
     const stampRefreshed = () => stampRefreshAttempt(prisma, item);
-    if (!changed) {
+    if (isUnchanged(next)) {
       await stampRefreshed();
       return;
     }
@@ -130,6 +156,11 @@ export function createBookmarkRefreshHandler(
       await stampRefreshed();
       return;
     }
+    // The only new value was one the schema dropped (an unsafe image).
+    if (isUnchanged(parsedContent as BookmarkContent)) {
+      await stampRefreshed();
+      return;
+    }
     await prisma.$transaction(async (tx) => {
       await lockCanvasForMutation(tx, item.canvasId);
       const update = await tx.canvasItem.updateMany({
@@ -147,6 +178,7 @@ export function createBookmarkRefreshHandler(
         itemId: item.id,
         version: item.version + 1,
         operation: "updated",
+        background: true,
       });
     });
     await invalidateCanvasCache(item.canvasId);

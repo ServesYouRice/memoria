@@ -22,6 +22,8 @@ interface EmbedViewerProps {
   panX: number;
   panY: number;
   items: CanvasItem[];
+  /** Opens the canvas's uploads for this embed. */
+  uploadAccess: string;
 }
 
 /** Pan/zoom-only canvas view. No editing, sign-in, or navigation controls. */
@@ -31,6 +33,7 @@ export function EmbedViewer({
   panX,
   panY,
   items,
+  uploadAccess,
 }: EmbedViewerProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const [zoom, setZoom] = useState(zoomLevel || 1);
@@ -87,6 +90,7 @@ export function EmbedViewer({
       <CanvasAccessiblePanel
         items={items}
         capabilities={NO_CANVAS_CAPABILITIES}
+        uploadAccess={uploadAccess}
         canvasName={name}
       />
       <Box
@@ -132,7 +136,10 @@ export function EmbedViewer({
                 zoom={zoom}
                 position={position}
               />
-              <ReadonlyCanvasItemLayer items={items} />
+              <ReadonlyCanvasItemLayer
+                items={items}
+                uploadAccess={uploadAccess}
+              />
             </Stage>
           )
         )}

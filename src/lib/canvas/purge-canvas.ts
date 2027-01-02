@@ -23,6 +23,16 @@ export async function purgeCanvas(
   });
   if (!existing) return null;
 
+  // Page pictures and PDFs of links that now sit on another canvas: a link
+  // moved before its files moved with it, or while they were being taken.
+  await tx.$executeRaw`
+    UPDATE "UploadAsset" asset SET "canvasId" = item."canvasId"
+    FROM "CanvasItem" item
+    WHERE asset."canvasId" = ${canvasId}
+      AND item."id" = asset."sourceItemId"
+      AND item."canvasId" <> ${canvasId}
+  `;
+
   // The asset rows cascade away with the canvas, so each charged
   // asset's quota is released here, once, and every object not yet
   // DELETED gets a delete job. That covers every file a card of this canvas

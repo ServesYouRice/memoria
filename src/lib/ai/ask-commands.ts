@@ -21,6 +21,8 @@ import {
 import { lockCanvasForMutation } from "@/lib/canvas/mutation-lock";
 import { recordCanvasItemEvent } from "@/lib/collaboration/committed-events";
 import { invalidateCanvasCache } from "@/lib/cache/canvas-cache";
+import { canvasAudience } from "@/lib/services/inbox-destination";
+import { moveItemUploads } from "@/lib/uploads/lifecycle";
 import {
   assertCanvasCapacity,
   assertCanvasItemCapacity,
@@ -43,6 +45,15 @@ import {
 
 export const ASK_COMMAND_SUGGESTION_KIND = "ask-command";
 export const ASK_ASSISTANT_PROFILE_NAME = "Memoria assistant";
+
+/** An unconfirmed move would show the item to others; the person decides. */
+export class SharedTargetCanvasError extends ConflictError {
+  constructor() {
+    super(
+      "Other people can see that canvas, so nothing moves there by itself.",
+    );
+  }
+}
 
 /** Change records for a cross-board move; undo puts the item back. */
 export const ASK_MOVE_OPERATION = "MOVE";
@@ -280,6 +291,11 @@ export async function executeAskCommandSuggestion(input: {
    */
   expectedSourceCanvasId?: string;
   /**
+   * When set, the move runs only while nobody but the owner can see the
+   * target; asked again under its lock. For moves nobody confirmed.
+   */
+  requirePrivateTarget?: boolean;
+  /**
    * Runs inside the move transaction once its change set is complete, so the
    * caller's bookkeeping commits with the move; a throw rolls the move back.
    * Archive commands run elsewhere and never call it.
@@ -403,6 +419,12 @@ export async function executeAskCommandSuggestion(input: {
     const moving = items.filter((item) => item.canvasId !== target!.id);
 
     if (moving.length > 0) {
+      if (
+        input.requirePrivateTarget &&
+        (await canvasAudience(tx, target.id)) !== "private"
+      ) {
+        throw new SharedTargetCanvasError();
+      }
       await assertCanvasItemCapacity(tx, target.id, moving.length);
 
       const existing = await tx.canvasItem.findMany({
@@ -476,6 +498,7 @@ export async function executeAskCommandSuggestion(input: {
           version: updated.version,
           operation: "created",
         });
+        await moveItemUploads(tx, item.id, target.id);
         await tx.changeRecord.create({
           data: {
             createdAt: new Date(),

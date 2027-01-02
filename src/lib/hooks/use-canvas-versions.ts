@@ -264,7 +264,11 @@ export function useRestoreVersion() {
           typeof code === "string" ? code : undefined,
         );
       }
-      return payload as Record<string, unknown>;
+      return (payload ?? {}) as {
+        restoreRevision?: number;
+        /** Cards left out because they live on another canvas now. */
+        movedItemCount?: number;
+      };
     },
     onSuccess: (_, variables) => {
       queryClient.invalidateQueries({ queryKey: canvasItemKeys.all });

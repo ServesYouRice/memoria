@@ -54,6 +54,8 @@ export interface ProjectionResult {
   deleted: number;
   /** Changed items whose row belongs to another canvas; nothing was written. */
   skippedForeignIds: string[];
+  /** Highest canvas event sequence recorded for these changes, if any. */
+  eventSequence: bigint | null;
 }
 
 export async function projectDocumentChanges(
@@ -66,6 +68,7 @@ export async function projectDocumentChanges(
     updated: 0,
     deleted: 0,
     skippedForeignIds: [],
+    eventSequence: null,
   };
   if (input.changes.length === 0) return result;
 
@@ -223,7 +226,8 @@ export async function projectDocumentChanges(
     result.updated += 1;
   }
 
-  await recordCanvasItemEventsBatch(tx, events);
+  const recorded = await recordCanvasItemEventsBatch(tx, events);
+  result.eventSequence = recorded.at(-1)?.sequence ?? null;
   // New PDF cards get their text read in the background (IMP-113).
   await enqueuePdfReads(tx, createdRows);
   return result;

@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => {
     canvasItem: { count: vi.fn(), findMany: vi.fn() },
     uploadAsset: { count: vi.fn() },
     $queryRaw: vi.fn(async () => []),
+    $executeRaw: vi.fn(async () => 0),
     // The other rows a board delete would cascade (TASK-131).
     canvasVersion: { count: vi.fn(async () => 0) },
     canvasEmbed: { count: vi.fn(async () => 0) },

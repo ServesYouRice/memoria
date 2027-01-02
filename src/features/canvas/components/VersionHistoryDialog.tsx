@@ -34,7 +34,11 @@ import {
   type CanvasVersion,
   type CanvasVersionKind,
 } from "@/lib/hooks/use-canvas-versions";
-import { isVersionHistoryFull } from "@/lib/versions/restore-error";
+import { toast } from "sonner";
+import {
+  isVersionHistoryFull,
+  movedCardsNotice,
+} from "@/lib/versions/restore-error";
 import { canvasKeys } from "@/lib/hooks/use-canvases";
 import { canvasItemKeys } from "@/lib/hooks/use-canvas-items";
 import { format, formatDistanceToNow } from "date-fns";
@@ -136,8 +140,14 @@ export function VersionHistoryDialog({
     setRestoring(true);
     setActionError(null);
     try {
-      await restoreVersion({ canvasId, versionId: activeId, keepCurrent });
+      const restored = await restoreVersion({
+        canvasId,
+        versionId: activeId,
+        keepCurrent,
+      });
       onClose();
+      const notice = movedCardsNotice(restored.movedItemCount);
+      if (notice) toast.info(notice);
       // Invalidate queries to refresh canvas data instead of full page reload
       await queryClient.invalidateQueries({
         queryKey: canvasKeys.detail(canvasId),

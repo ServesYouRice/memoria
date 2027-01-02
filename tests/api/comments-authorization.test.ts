@@ -100,6 +100,7 @@ describe("Comment Authorization by Visibility and Role (IMP-065)", () => {
       name: "Team Canvas",
       userId: ownerUserId,
       isPublic: options?.isPublic ?? false,
+      shareToken: options?.isPublic ? "current" : null,
       user: { id: ownerUserId, name: "Owner User" },
       shares: [
         { recipientId: viewShareUserId, role: "VIEW" },
@@ -128,6 +129,7 @@ describe("Comment Authorization by Visibility and Role (IMP-065)", () => {
         id: canvasId,
         userId: ownerUserId,
         isPublic: options?.isPublic ?? false,
+        shareToken: options?.isPublic ? "current" : null,
         shares: [
           { recipientId: viewShareUserId, role: "VIEW" },
           { recipientId: commentShareUserId, role: "COMMENT" },
@@ -195,22 +197,31 @@ describe("Comment Authorization by Visibility and Role (IMP-065)", () => {
       expect(prismaMocks.commentFindMany).toHaveBeenCalled();
     });
 
-    it("allows anonymous caller to list comments when canvas isPublic is true", async () => {
-      authMocks.auth.mockResolvedValue(null);
-      prismaMocks.canvasItemFindUnique.mockResolvedValue(
-        makeCanvasItemFixture({ isPublic: true }),
-      );
-      prismaMocks.commentFindMany.mockResolvedValue([]);
-      prismaMocks.commentCount.mockResolvedValue(0);
+    it.each([
+      ["current", 200],
+      ["changed-since", 401],
+      [null, 401],
+    ])(
+      "answers an anonymous caller with the public link %s by %i",
+      async (token, status) => {
+        authMocks.auth.mockResolvedValue(null);
+        prismaMocks.canvasItemFindUnique.mockResolvedValue(
+          makeCanvasItemFixture({ isPublic: true }),
+        );
+        prismaMocks.commentFindMany.mockResolvedValue([]);
+        prismaMocks.commentCount.mockResolvedValue(0);
 
-      const req = createNextRequest(
-        `http://localhost/api/v1/items/${itemId}/comments`,
-      );
-      const res = await commentsGet(req, { params });
+        const req = createNextRequest(
+          `http://localhost/api/v1/items/${itemId}/comments${token ? `?share=${token}` : ""}`,
+        );
+        const res = await commentsGet(req, { params });
 
-      expect(res.status).toBe(200);
-      expect(prismaMocks.commentFindMany).toHaveBeenCalled();
-    });
+        expect(res.status).toBe(status);
+        expect(prismaMocks.commentFindMany).toHaveBeenCalledTimes(
+          status === 200 ? 1 : 0,
+        );
+      },
+    );
 
     it("denies signed-in outsider on private canvas with 403 without querying comments", async () => {
       authMocks.auth.mockResolvedValue({ user: { id: outsiderUserId } });
@@ -413,7 +424,7 @@ describe("Comment Authorization by Visibility and Role (IMP-065)", () => {
       );
 
       const req = createNextRequest(
-        `http://localhost/api/v1/items/${itemId}/comments/${commentId}`,
+        `http://localhost/api/v1/items/${itemId}/comments/${commentId}${isPublic ? "?share=current" : ""}`,
       );
       const res = await commentItemGet(req, { params });
 

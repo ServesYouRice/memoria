@@ -37,6 +37,10 @@ describe("PDF card content (IMP-113)", () => {
     expect(pdfFileUrl(ASSET, { download: true })).toBe(
       `/api/v1/uploads/${ASSET}?download=1`,
     );
+    // On a public page or in an embed, with that page's own token.
+    expect(pdfFileUrl(ASSET, { access: "share=abc" })).toBe(
+      `/api/v1/uploads/${ASSET}?share=abc`,
+    );
   });
 
   it("describes the file and its text in plain words", () => {

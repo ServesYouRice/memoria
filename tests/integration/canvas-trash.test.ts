@@ -450,11 +450,24 @@ describe("canvas Trash (IMP-132)", () => {
       await prisma.canvas.findUnique({ where: { id: canvas.id } }),
     ).toBeNull();
     expect(await quota(owner.id)).toEqual({ count: 0, bytes: 0 });
-    const jobs = await prisma.outboxJob.findMany({
-      select: { type: true, dedupeKey: true },
-      orderBy: { type: "asc" },
-    });
-    expect(jobs).toEqual([
+    // The sweep also clears what other test files left in this database, so
+    // only this canvas's and the kept one's jobs are looked at.
+    const jobs = () =>
+      prisma.outboxJob.findMany({
+        where: {
+          OR: [
+            ...[asset.id, fresh.asset.id].map((id) => ({
+              dedupeKey: `upload.delete:${id}`,
+            })),
+            ...[canvas, fresh.canvas].map(({ thumbnailKey }) => ({
+              dedupeKey: { startsWith: `thumbnail.delete:${thumbnailKey}:` },
+            })),
+          ],
+        },
+        select: { type: true, dedupeKey: true },
+        orderBy: { type: "asc" },
+      });
+    expect(await jobs()).toEqual([
       { type: "thumbnail.delete", dedupeKey: expect.any(String) },
       { type: "upload.delete", dedupeKey: `upload.delete:${asset.id}` },
     ]);
@@ -470,6 +483,6 @@ describe("canvas Trash (IMP-132)", () => {
 
     await sweep({ id: "sweep-2", type: "retention.trash" } as never);
     expect(await quota(owner.id)).toEqual({ count: 0, bytes: 0 });
-    expect(await prisma.outboxJob.count()).toBe(2);
+    expect(await jobs()).toHaveLength(2);
   });
 });

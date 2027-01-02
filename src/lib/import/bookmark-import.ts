@@ -41,7 +41,10 @@ import {
 } from "@/lib/services/duplicates";
 import { enqueueLinkEnrichment } from "@/lib/services/link-enrichment";
 import { findOrCreateInbox } from "@/lib/services/clip-batch";
-import { assertLockedInboxPrivate } from "@/lib/services/inbox-destination";
+import {
+  assertLockedInboxPrivate,
+  canvasAudience,
+} from "@/lib/services/inbox-destination";
 import {
   importedLinkSchema,
   type ImportedLink,
@@ -152,7 +155,11 @@ function isQuotaError(error: unknown) {
   return error instanceof ApiError && error.status === 422;
 }
 
-/** The canvas for one top-level folder: reused by name, else created. */
+/**
+ * The canvas for one top-level folder: a private one is reused by name, else
+ * one is created. The links go in without asking, so a canvas that others can
+ * see is never used, nor one that was shared since the last chunk.
+ */
 async function folderCanvas(
   tx: Prisma.TransactionClient,
   userId: string,
@@ -165,14 +172,21 @@ async function folderCanvas(
       where: { id: remembered, userId, deletedAt: null },
       select: { id: true },
     });
-    if (still) return still.id;
+    if (still && (await canvasAudience(tx, still.id)) === "private")
+      return still.id;
   }
-  const find = () =>
-    tx.canvas.findFirst({
+  const find = async () => {
+    const named = await tx.canvas.findMany({
       where: { userId, name, deletedAt: null },
       orderBy: { createdAt: "asc" },
       select: { id: true },
     });
+    for (const candidate of named) {
+      if ((await canvasAudience(tx, candidate.id)) === "private")
+        return candidate;
+    }
+    return null;
+  };
   let canvas = await find();
   if (!canvas) {
     try {
@@ -201,8 +215,28 @@ async function inboxCanvas(tx: Prisma.TransactionClient, userId: string) {
   }
 }
 
+/** A picked folder canvas was shared before it was locked. */
+class FolderCanvasSharedError extends Error {
+  constructor() {
+    super("A folder's canvas was shared during the import");
+  }
+}
+
 /** Import the next chunk. Returns true when the import has finished. */
 export async function importNextChunk(
+  db: PrismaClient,
+  importId: string,
+): Promise<boolean> {
+  try {
+    return await importChunk(db, importId);
+  } catch (error) {
+    if (!(error instanceof FolderCanvasSharedError)) throw error;
+    // Nothing of the chunk was saved. The shared canvas is passed over now.
+    return importChunk(db, importId);
+  }
+}
+
+async function importChunk(
   db: PrismaClient,
   importId: string,
 ): Promise<boolean> {
@@ -268,6 +302,9 @@ export async function importNextChunk(
         const links = groups.get(canvasId)!;
         await lockCanvasForMutation(tx, canvasId);
         if (canvasId === inbox) await assertLockedInboxPrivate(tx, canvasId);
+        // Shared after it was picked and before the lock: pick again.
+        else if ((await canvasAudience(tx, canvasId)) !== "private")
+          throw new FolderCanvasSharedError();
         const found = await findExistingLinks(
           tx,
           userId,

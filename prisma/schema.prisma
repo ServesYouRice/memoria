@@ -299,6 +299,10 @@ model CanvasVersion {
   /// SHA-256 of the canvas content (items, ignoring view position), used to
   /// skip an automatic snapshot that would repeat the latest version.
   contentHash String?
+  /// The uploads the snapshot names, noted by the daily sweep of unused
+  /// pictures the first time it needs them: a snapshot never changes, so it is
+  /// read once. NULL in the database until then (Prisma reads that as `[]`).
+  uploadIds   String[]
   createdAt   DateTime          @default(now())
 
   @@index([canvasId, createdAt])
@@ -1148,6 +1152,8 @@ model WorkspaceCheckpoint {
   canvasId           String?
   canvas             Canvas?                      @relation(fields: [canvasId], references: [id], onDelete: Cascade)
   snapshot           Json
+  /// As `CanvasVersion.uploadIds`.
+  uploadIds          String[]
   reason             String
   createdByActorType WorkspaceCheckpointActorType
   createdByActorId   String

@@ -37,6 +37,11 @@ function fakePrisma() {
           title: "Original",
           description: "Description",
           image: "https://example.com/image.png",
+          fetched: {
+            title: "Original",
+            description: "Description",
+            image: "https://example.com/image.png",
+          },
         },
         version: 4,
         createdById: "user-1",

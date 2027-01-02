@@ -19,7 +19,10 @@ import { z } from "zod";
 import { createLogger } from "@/lib/logger";
 import { OutboxDeferError, type OutboxHandler } from "@/lib/outbox/types";
 import { lockCanvasForMutation } from "@/lib/canvas/mutation-lock";
-import { deferWhileCanvasInTrash } from "@/lib/canvas/trashed-canvas-jobs";
+import {
+  deferWhileCanvasInTrash,
+  deferWhileItemInTrash,
+} from "@/lib/canvas/trashed-canvas-jobs";
 import { recordCanvasItemEvent } from "@/lib/collaboration/committed-events";
 import { invalidateCanvasCache } from "@/lib/cache/canvas-cache";
 import { parseCanvasItemContent } from "@/lib/validation/canvas-item";
@@ -128,8 +131,9 @@ export function createPdfReadHandler(
   return async (job, context) => {
     const { itemId } = payloadSchema.parse(job.payload);
     const item = await prisma.canvasItem.findFirst({
-      where: { id: itemId, type: ItemType.PDF, deletedAt: null },
+      where: { id: itemId, type: ItemType.PDF },
       select: {
+        deletedAt: true,
         canvasId: true,
         content: true,
         canvas: { select: { userId: true, deletedAt: true } },
@@ -137,6 +141,7 @@ export function createPdfReadHandler(
     });
     const parsed = pdfContentSchema.safeParse(item?.content);
     if (!item || !parsed.success) return;
+    deferWhileItemInTrash(item);
     deferWhileCanvasInTrash(item.canvas);
     const content = parsed.data;
     const fileUrl = pdfFileUrl(content.assetId);
@@ -217,8 +222,9 @@ export function createPdfReadHandler(
     const changed = await prisma.$transaction(async (tx) => {
       await lockCanvasForMutation(tx, item.canvasId);
       const current = await tx.canvasItem.findFirst({
-        where: { id: itemId, deletedAt: null },
+        where: { id: itemId },
         select: {
+          deletedAt: true,
           version: true,
           content: true,
           createdById: true,
@@ -226,7 +232,7 @@ export function createPdfReadHandler(
         },
       });
       const currentContent = pdfContentSchema.safeParse(current?.content);
-      // Deleted, or now names another file, while it was being read.
+      // Purged, or now names another file, while it was being read.
       if (
         !current ||
         !currentContent.success ||
@@ -234,6 +240,7 @@ export function createPdfReadHandler(
       ) {
         return false;
       }
+      deferWhileItemInTrash(current);
       let textStatus = outcome.textStatus;
       if (outcome.text) {
         const stored = await storePageCopy(tx, {

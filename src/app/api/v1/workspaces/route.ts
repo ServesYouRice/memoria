@@ -23,7 +23,7 @@ export const GET = withApiHandler(async (request: NextRequest) => {
 
   const workspaces = await prisma.workspace.findMany({
     where,
-    orderBy: { updatedAt: "desc" },
+    orderBy: [{ updatedAt: "desc" }, { id: "asc" }],
     take: limit,
     skip: offset,
     include: {

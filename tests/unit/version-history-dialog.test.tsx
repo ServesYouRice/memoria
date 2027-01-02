@@ -30,6 +30,9 @@ vi.mock("@/lib/hooks/use-canvas-versions", () => ({
   useCreateVersion: () => ({ mutateAsync: hooks.create, isPending: false }),
 }));
 
+vi.mock("sonner", () => ({ toast: { info: vi.fn() } }));
+
+import { toast } from "sonner";
 import { VersionHistoryDialog } from "@/features/canvas/components/VersionHistoryDialog";
 
 const versions = [
@@ -191,6 +194,20 @@ describe("VersionHistoryDialog", () => {
       ),
     );
     await waitFor(() => expect(onClose).toHaveBeenCalled());
+  });
+
+  it("says how many cards a restore left on another canvas", async () => {
+    hooks.restore.mockResolvedValueOnce({ movedItemCount: 2 });
+    renderDialog(true);
+    fireEvent.click(
+      screen.getByRole("button", { name: "Restore this version" }),
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Restore" }));
+    await waitFor(() =>
+      expect(toast.info).toHaveBeenCalledWith(
+        expect.stringContaining("2 cards were moved to another canvas"),
+      ),
+    );
   });
 
   it("sends one restore request when confirm is clicked twice", async () => {

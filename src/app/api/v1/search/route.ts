@@ -17,6 +17,7 @@ import { BadRequestError } from "@/lib/errors";
 import { withAuth } from "@/lib/api/route-handler";
 import { pageCopyExcerpts } from "@/lib/services/page-copy";
 import { transcriptExcerpts } from "@/lib/video/video-items";
+import { containsPattern, itemBodyTextSql } from "@/lib/canvas/item-text-sql";
 import { loadItemLinks, type ItemLinkSummary } from "@/lib/canvas/arrow-links";
 
 const SEARCH_LINKS_PER_ITEM = 5;
@@ -129,8 +130,7 @@ export const GET = withAuth(async (request, session) => {
 
   const useFts = await hasSearchVectorColumn();
 
-  const escapedQuery = query.replace(/[\\%_]/g, "\\$&");
-  const searchTerm = `%${escapedQuery}%`;
+  const searchTerm = containsPattern(query);
   const tsQuery = Prisma.sql`plainto_tsquery('english', ${query})`;
 
   // Use FTS with plainto_tsquery for proper word stemming and ranking
@@ -158,7 +158,7 @@ export const GET = withAuth(async (request, session) => {
     ? Prisma.sql`
         AND (
           i."searchVector" @@ ${tsQuery}
-          OR i."content"->>'text' ILIKE ${searchTerm} ESCAPE '\\'
+          OR ${itemBodyTextSql("i")} ILIKE ${searchTerm} ESCAPE '\\'
           OR i."content"->>'title' ILIKE ${searchTerm} ESCAPE '\\'
           OR i."content"->>'description' ILIKE ${searchTerm} ESCAPE '\\'
           OR i."content"->>'url' ILIKE ${searchTerm} ESCAPE '\\'
@@ -167,7 +167,7 @@ export const GET = withAuth(async (request, session) => {
       `
     : Prisma.sql`
         AND (
-          i."content"->>'text' ILIKE ${searchTerm} ESCAPE '\\'
+          ${itemBodyTextSql("i")} ILIKE ${searchTerm} ESCAPE '\\'
           OR i."content"->>'title' ILIKE ${searchTerm} ESCAPE '\\'
           OR i."content"->>'description' ILIKE ${searchTerm} ESCAPE '\\'
           OR i."content"->>'url' ILIKE ${searchTerm} ESCAPE '\\'
@@ -179,9 +179,12 @@ export const GET = withAuth(async (request, session) => {
     ? Prisma.sql`, ts_rank(COALESCE(i."searchVector", ''::tsvector), ${tsQuery}) as rank`
     : Prisma.sql`, 0 as rank`;
 
+  // The id settles ties: without it, cards of one import (same rank, same
+  // time) may come back in another order for each page, so a page repeats
+  // some and never shows others.
   const orderBy = useFts
-    ? Prisma.sql`ORDER BY rank DESC, i."updatedAt" DESC`
-    : Prisma.sql`ORDER BY i."updatedAt" DESC`;
+    ? Prisma.sql`ORDER BY rank DESC, i."updatedAt" DESC, i."id" ASC`
+    : Prisma.sql`ORDER BY i."updatedAt" DESC, i."id" ASC`;
 
   // Count and both facets come from one statement that evaluates the
   // access and match predicate once (the leading-wildcard ILIKE paths have no

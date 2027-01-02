@@ -21,10 +21,15 @@ const listQuerySchema = z.object({
   q: z.string().trim().min(1).max(100).optional(),
 });
 
+// The id settles ties, so a canvas is never on two pages or on none.
 const listOrderBy = {
-  updated: [{ updatedAt: "desc" as const }],
-  name: [{ name: "asc" as const }, { updatedAt: "desc" as const }],
-  created: [{ createdAt: "desc" as const }],
+  updated: [{ updatedAt: "desc" as const }, { id: "asc" as const }],
+  name: [
+    { name: "asc" as const },
+    { updatedAt: "desc" as const },
+    { id: "asc" as const },
+  ],
+  created: [{ createdAt: "desc" as const }, { id: "asc" as const }],
 };
 
 /**

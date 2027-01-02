@@ -24,8 +24,13 @@ import {
 import { useForm, Controller } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
+import { fetchedFields } from "@/lib/bookmarks/fetched-fields";
 import { useUpdateCanvasItem } from "@/lib/hooks/use-canvas-items";
-import { type CanvasItem, isBookmarkContent } from "@/types/canvas";
+import {
+  type BookmarkContent,
+  type CanvasItem,
+  isBookmarkContent,
+} from "@/types/canvas";
 import { TagInput } from "./TagInput";
 
 interface EditBookmarkDialogProps {
@@ -150,10 +155,13 @@ export function EditBookmarkDialog({
       const metadataMatches = metadata !== null && metadataUrl === data.url;
       const saved = metadataMatches ? metadata : null;
       let unfurledAt: string | undefined;
+      let fetched: BookmarkContent["fetched"];
       if (metadataMatches && metadataFetched) {
         unfurledAt = new Date().toISOString();
+        fetched = fetchedFields(metadata);
       } else if (urlUnchanged && isBookmarkContent(item.content)) {
         unfurledAt = item.content.unfurledAt;
+        fetched = item.content.fetched;
       }
 
       const updatedContent = {
@@ -164,6 +172,7 @@ export function EditBookmarkDialog({
         previewImage: saved?.previewImage || undefined,
         siteName: saved?.siteName || undefined,
         unfurledAt,
+        fetched,
         // Keep the enrichment summary while the link stays the same.
         summary:
           urlUnchanged && isBookmarkContent(item.content)
